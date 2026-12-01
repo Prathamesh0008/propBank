@@ -3,6 +3,7 @@
 import {useEffect,useRef,type ReactNode} from 'react';
 import {usePathname,useRouter} from 'next/navigation';
 import {useAuth} from '@/contexts/AuthContext';
+import FormValidationFeedback from '@/components/FormValidationFeedback';
 import SiteHeader from '@/features/navbar/SiteHeader';
 import PublicMain from '@/features/brand/PublicMain';
 import SiteFooter from '@/features/footer/SiteFooter';
@@ -25,11 +26,11 @@ export default function ApplicationShell({children}:{children:ReactNode}){
 
   // Keep the auth subtree mounted through token/profile transitions so an
   // in-flight sign-in or onboarding form cannot be reset by the global gate.
-  if(authRoute)return <div className="flex min-h-screen flex-col bg-[#f8f6f0]">{!checking&&!completionRequired&&<SiteHeader/>}<PublicMain key="auth-content">{children}</PublicMain>{!checking&&!completionRequired&&<SiteFooter/>}</div>;
+  if(authRoute)return <div className="flex min-h-screen flex-col bg-[#f8f6f0]"><FormValidationFeedback/>{!checking&&!completionRequired&&<SiteHeader/>}<PublicMain key="auth-content">{children}</PublicMain>{!checking&&!completionRequired&&<SiteFooter/>}</div>;
   if(checking)return loading;
   if(completionRequired){
     if(!authRoute)return loading;
     return <div className="min-h-screen bg-[#f8f6f0]">{children}</div>;
   }
-  return <div className="flex min-h-screen flex-col"><SiteHeader/><PublicMain>{children}</PublicMain><SiteFooter/>{process.env.NODE_ENV==='development'&&<DemoFormAutofill/>}</div>;
+  return <div className="flex min-h-screen flex-col"><FormValidationFeedback/><SiteHeader/><PublicMain>{children}</PublicMain><SiteFooter/>{process.env.NODE_ENV==='development'&&<DemoFormAutofill/>}</div>;
 }

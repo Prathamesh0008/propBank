@@ -1,4 +1,7 @@
 "use client";
+import {readFormResponse,FormRequestError} from '@/lib/form-response';
+import {showFieldErrors} from '@/lib/form-feedback';
+import {EMAIL_PATTERN} from '@/lib/form-validation';
 import StructuredAddressFields from '@/components/StructuredAddressFields';
 import {readPreviousAddress,personalAddressSchema} from '@/lib/personal-address';
 import {propertyAddressDisplay} from '@/lib/property-address';
@@ -104,6 +107,8 @@ const AddTenant = () => {
   const searchParams = new URLSearchParams(location.search);
   const readOnly = searchParams.get('mode') === 'view';
   const adminMode = searchParams.get('admin') === '1';
+  const editMode=searchParams.get('mode')==='edit';
+  const requestedTenantId=searchParams.get('tenantId')||'';
   const selectedTenantUID = searchParams.get('tenantUID') || '';
   const { toast } = useToast();
   const [user, setUser] = useState<FirebaseUser | null>(null);
@@ -116,7 +121,11 @@ const AddTenant = () => {
   const [editingTenantId,setEditingTenantId]=useState('');
   const [tenancyRevision,setTenancyRevision]=useState(0);
   const [inventoryLoaded,setInventoryLoaded]=useState(false);
+  const [intakeBlocked,setIntakeBlocked]=useState(true);
+  const replacementMode=adminMode&&searchParams.get('mode')==='replace';
   const submission=useRef(false);
+  const formRoot=useRef<HTMLElement>(null);
+  const [submissionError,setSubmissionError]=useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -154,6 +163,7 @@ const AddTenant = () => {
     }
   ]);
 
+  const emptyTenant=useRef<TenantData|null>(null);if(!emptyTenant.current)emptyTenant.current=structuredClone(tenants[0]);
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
@@ -164,13 +174,15 @@ const AddTenant = () => {
   useEffect(() => {
     const fetchPropertyData = async () => {
       if (!propertyId) return;
+      setInventoryLoaded(false);setIntakeBlocked(true);setEditingTenantId('');setExistingTenants([]);if(!editMode)setTenants([structuredClone(emptyTenant.current!)]);
 
       try {
         const response = await apiFetch(`${API_BASE_URL}/properties/${propertyId}`);
-        const data = await response.json();
+        const data = await readFormResponse(response);
 
         if (data.success) {
           const property = data.property;
+          setIntakeBlocked(property.tenantIntakeBlocked!==false);
           const baseline=propertyInventory(property.furnishedChecklist);setBaselineInventory(baseline);setInventoryLoaded(true);
           setTenants(current=>current.map(tenant=>tenant.inventoryTouched?tenant:{...tenant,inventory:baseline.map(item=>({...item}))}));
           setPropertyTitle(property.title);
@@ -214,22 +226,19 @@ const AddTenant = () => {
               rentSchedule: tenant.rentSchedule?.length ? tenant.rentSchedule : property.rentSchedule || []
             }));
             setExistingTenants(activeTenants);
-            if(!adminMode&&!readOnly&&activeTenants.length===1&&activeTenants[0].id){
-              setTenants([activeTenants[0]]);
-              setEditingTenantId(activeTenants[0].id);
-            }
+            if(!adminMode&&!readOnly&&editMode){const selected=activeTenants.find((tenant:TenantData)=>tenant.id===requestedTenantId);if(selected){setTenants([selected]);setEditingTenantId(selected.id);}else setSubmissionError('The selected active tenant is unavailable. Refresh Manage Tenancy.');}
           }
         }
-      } catch (error) { /* Preserve existing best-effort behavior. */ }
+      } catch { setInventoryLoaded(false);setSubmissionError('Current property and tenant details could not be loaded. Reload before saving.'); }
     };
 
     fetchPropertyData();
-  }, [propertyId]);
+  }, [propertyId,editMode,requestedTenantId]);
 
   useEffect(()=>{
     if(!adminMode||!selectedTenantUID)return;
     let active=true;
-    void apiFetch(`${API_BASE_URL}/users/${encodeURIComponent(selectedTenantUID)}?summary=true`).then(async response=>{const data=await response.json();if(!response.ok||!data.user)throw new Error(data.message||'Selected user could not be loaded');if(!active)return;const account=data.user,name=String(account.name||'').trim().split(/\s+/);setTenants(current=>[{...current[0],firstName:name[0]||'Tenant',lastName:name.slice(1).join(' ')||'User',email:account.email||'',phone:account.phoneNumber||'',userUID:account.uid,userInfo:{uid:account.uid,name:account.name||'',email:account.email||'',photoURL:account.photoURL||'',phoneNumber:account.phoneNumber||''}}]);}).catch(error=>{if(active)toast({title:'Unable to load tenant',description:error instanceof Error?error.message:'Selected user could not be loaded',variant:'destructive'});});
+    void apiFetch(`${API_BASE_URL}/users/${encodeURIComponent(selectedTenantUID)}?summary=true`).then(async response=>{const data=await readFormResponse(response);if(!response.ok||!data.user)throw new Error(data.message||'Selected user could not be loaded');if(!active)return;const account=data.user,name=String(account.name||'').trim().split(/\s+/);setTenants(current=>[{...current[0],firstName:name[0]||'Tenant',lastName:name.slice(1).join(' ')||'User',email:account.email||'',phone:account.phoneNumber||'',userUID:account.uid,userInfo:{uid:account.uid,name:account.name||'',email:account.email||'',photoURL:account.photoURL||'',phoneNumber:account.phoneNumber||''}}]);}).catch(error=>{if(active)toast({title:'Unable to load tenant',description:error instanceof Error?error.message:'Selected user could not be loaded',variant:'destructive'});});
     return()=>{active=false;};
   },[adminMode,selectedTenantUID,toast]);
 
@@ -437,10 +446,16 @@ const AddTenant = () => {
     return tenant.firstName && tenant.lastName && tenant.email && !!indianMobile(tenant.phone);
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (action:'assign'|'replace'='assign') => {
     if (isSubmitting||submission.current) return;
+    setSubmissionError('');
+    if(!editMode&&!replacementMode&&intakeBlocked){setSubmissionError('Tenant Already Assigned — This property already has an active tenancy.');return;}
+    if(editMode&&!editingTenantId){setSubmissionError('Select an existing active tenant explicitly before editing.');return;}
     if(!inventoryLoaded){toast({title:'Property inventory not loaded',description:'Reload this page before saving tenant details.',variant:'destructive'});return;}
 
+    const fieldErrors:Record<string,string>={};
+    tenants.forEach((tenant,index)=>{for(const key of ['firstName','lastName'] as const)if(!String(tenant[key]||'').trim())fieldErrors['tenants.'+index+'.'+key]='Enter '+(key==='firstName'?'first':'last')+' name.';if(!EMAIL_PATTERN.test(String(tenant.email||'').trim()))fieldErrors['tenants.'+index+'.email']='Enter a valid email address.';if(!indianMobile(tenant.phone))fieldErrors['tenants.'+index+'.phone']='Enter a valid Indian mobile number.';if(tenant.isMarried&&tenant.spouse)for(const key of ['firstName','lastName','phone'] as const)if(!tenant.spouse[key])fieldErrors['tenants.'+index+'.spouse.'+key]='Complete this spouse field.';});
+    if(Object.keys(fieldErrors).length){if(formRoot.current)showFieldErrors(formRoot.current,fieldErrors);return;}
     const invalidTenants = tenants.filter(tenant => !validateTenant(tenant));
     if (invalidTenants.length > 0) {
       toast({
@@ -479,13 +494,14 @@ const AddTenant = () => {
       return;
     }
     const invalidNextAgreement=tenants.map(tenant=>tenant.addNextAgreementManually?validateNextAgreementDraft(tenant.nextAgreementDraft,tenant.leaseEndDate):'').find(Boolean);
-    if(invalidNextAgreement){toast({title:'Check next agreement details',description:invalidNextAgreement,variant:'destructive'});return;}
+    if(invalidNextAgreement){const index=tenants.findIndex(tenant=>tenant.addNextAgreementManually&&!!validateNextAgreementDraft(tenant.nextAgreementDraft,tenant.leaseEndDate));if(formRoot.current)showFieldErrors(formRoot.current,{['tenants.'+index+'.nextAgreementDraft']:invalidNextAgreement});toast({title:'Check next agreement details',description:invalidNextAgreement,variant:'destructive'});return;}
 
-    const invalidInventory=tenants.map(tenant=>inventoryError(tenant.inventory)).find(Boolean);if(invalidInventory){toast({title:'Check inventory',description:invalidInventory,variant:'destructive'});return;}
+    const invalidInventory=tenants.map(tenant=>inventoryError(tenant.inventory)).find(Boolean);if(invalidInventory){const index=tenants.findIndex(tenant=>!!inventoryError(tenant.inventory));if(formRoot.current)showFieldErrors(formRoot.current,{['tenants.'+index+'.inventory']:invalidInventory});toast({title:'Check inventory',description:invalidInventory,variant:'destructive'});return;}
+    if(action==='replace'&&(!adminMode||!window.confirm('Replace the current active tenancy? Existing relationships will be ended and retained in history.')))return;
     submission.current=true;setIsSubmitting(true);
     try {
       const propertyResponse = await apiFetch(`${API_BASE_URL}/properties/${propertyId}`);
-      const propertyData = await propertyResponse.json();
+      const propertyData = await readFormResponse(propertyResponse);
 
       if (!propertyData.success) {
         throw new Error("Failed to get property data");
@@ -532,7 +548,7 @@ const AddTenant = () => {
       const headers={'Content-Type':'application/json'};
       const response = adminMode
         ? await apiFetch(`${API_BASE_URL}/admin/properties/${propertyId}/tenancy`,{method:'POST',headers,body:JSON.stringify({
-          action:existingTenants.length?'replace':'assign',
+          action,confirmReplacement:action==='replace',
           expectedRevision:tenancyRevision,
           tenant:newTenantInfos[0]
         })})
@@ -543,11 +559,11 @@ const AddTenant = () => {
         })})
         : await apiFetch(`${API_BASE_URL}/tenants`,{method:'POST',headers,body:JSON.stringify({
           propertyId: propertyId,expectedPropertyUpdatedAt:propertyUpdatedAt,
-          ownerUID: property.ownerUID,
+          ownerUID: property.ownerUID,expectedTenancyRevision:tenancyRevision,
           tenants: newTenantInfos
         })});
 
-      const data = await response.json();
+      const data = await readFormResponse(response);
 
       if (response.ok&&data.success) {
         await Promise.all(['relationshipLinks','userProperties','productHub','property','allProperties'].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
@@ -571,6 +587,9 @@ const AddTenant = () => {
       }
 
     } catch (error) {
+      if(error instanceof FormRequestError&&error.kind==='validation'&&formRoot.current){const fields=Object.fromEntries(Object.entries(error.fields).map(([key,message])=>[key.startsWith('tenants.')?key:'tenants.0.'+key,message]));showFieldErrors(formRoot.current,fields);}
+      setSubmissionError(error instanceof TypeError?'Unable to connect. Check your connection and try again.':error instanceof Error?error.message:'Could not save tenant details.');
+
       submission.current=false;setIsSubmitting(false);
       toast({
         title: "Error",
@@ -583,20 +602,21 @@ const AddTenant = () => {
   const removeExistingTenant=async(tenantId:string)=>{
     if(!adminMode||isSubmitting||submission.current)return;
     submission.current=true;setIsSubmitting(true);
-    try{const response=await apiFetch(`${API_BASE_URL}/admin/properties/${propertyId}/tenancy`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'remove',expectedRevision:tenancyRevision,tenantId})});const data=await response.json();if(!response.ok)throw new Error(data.message||'Tenant could not be removed');setExistingTenants([]);setTenancyRevision(Number(data.tenancyRevision));toast({title:'Tenant removed',description:'The previous tenancy remains in relationship history.'});}
+    try{const response=await apiFetch(`${API_BASE_URL}/admin/properties/${propertyId}/tenancy`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'remove',expectedRevision:tenancyRevision,tenantId})});const data=await readFormResponse(response);if(!response.ok)throw new Error(data.message||'Tenant could not be removed');setExistingTenants(current=>current.filter(tenant=>tenant.id!==tenantId));setTenancyRevision(Number(data.tenancyRevision));toast({title:'Tenant removed',description:'The previous tenancy remains in relationship history.'});}
     catch(error){toast({title:'Unable to remove tenant',description:error instanceof Error?error.message:'Please refresh and try again.',variant:'destructive'});}
     finally{submission.current=false;setIsSubmitting(false);}
   };
 
   return (
-    <main className={`container mx-auto py-8 px-4 pb-20 ${styles.workspace}`}>
+    <main data-form-validation-root ref={formRoot} className={`container mx-auto py-8 px-4 pb-20 ${styles.workspace}`}>
       <>
-        <title>{readOnly || existingTenants.length > 0 ? 'Tenant Details' : 'Add Tenant'} — Property Management</title>
+        <title>{readOnly?'Tenant Details':replacementMode?'Replace Tenant':editMode?'Edit Tenant':'Add New Tenant'} — Property Management</title>
         <meta name="description" content={readOnly || existingTenants.length > 0 ? "View tenant details for rental property" : "Add tenant details for rental property"} />
       </>
 
       <div className="max-w-4xl mx-auto">
-        <div className="mb-8">
+        {submissionError&&<p role="alert" className="text-sm text-destructive">{submissionError}</p>}
+          <div className="mb-8">
           <Button variant="ghost" onClick={() => navigate("/manage-property")} className="mb-4">
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back to Manage Properties
@@ -608,7 +628,7 @@ const AddTenant = () => {
             </div>
             <div>
               <h1 className="text-3xl font-bold">
-                {readOnly || existingTenants.length > 0 ? 'Tenant Details' : 'Add Tenants'}
+                {readOnly?'Tenant Details':replacementMode?'Replace Tenant':editMode?'Edit Tenant':'Add New Tenant'}
               </h1>
               <p className="text-lg text-muted-foreground">
                 {propertyTitle ? `${propertyTitle} - ` : ''}Property ID: {propertyId}
@@ -617,6 +637,7 @@ const AddTenant = () => {
           </div>
         </div>
 
+        {!readOnly&&!editMode&&!replacementMode&&intakeBlocked&&inventoryLoaded&&<div role="status" className="mb-6 rounded-lg border p-4 space-y-3"><p>Tenant Already Assigned — This property already has an active tenancy.</p><Button type="button" variant="outline" onClick={()=>navigate('/manage-property/'+propertyId+'#relationships')}>Manage Existing Tenancy</Button>{adminMode&&existingTenants.length>0&&<Button type="button" variant="outline" onClick={()=>navigate('/add-tenant/'+propertyId+'?admin=1&mode=replace')}>Replace Tenant</Button>}</div>}
         {existingTenants.length > 0 && (
           <div className="mb-8">
             <div className="flex items-center gap-2 mb-4">
@@ -632,7 +653,7 @@ const AddTenant = () => {
                   </div>
                   <div className="ml-3">
                     <p className="text-sm text-orange-800">
-                      {adminMode?'Saving the selected registered user will replace the current active tenancy and preserve its history.':'This property is currently occupied. You cannot add or edit tenants while the property has active tenants.'}
+                      Use Manage Existing Tenancy for this property's active relationship. Add New Tenant is unavailable until the tenancy and pending invitations are ended.
                     </p>
                   </div>
                 </div>
@@ -651,7 +672,7 @@ const AddTenant = () => {
                         <span className="text-sm bg-green-100 text-green-800 px-2 py-1 rounded-full">
                           {tenant.userUID ? 'Active Tenant - Account connected' : 'Active tenancy - Connection pending'}
                         </span>
-                        {adminMode&&<Button type="button" variant="outline" size="sm" disabled={isSubmitting} onClick={()=>void removeExistingTenant(tenant.id)}>Remove tenant</Button>}
+                        {!adminMode&&!readOnly&&<Button type="button" variant="outline" size="sm" onClick={()=>navigate('/add-tenant/'+propertyId+'?mode=edit&tenantId='+encodeURIComponent(tenant.id))}>Edit Tenant</Button>}{adminMode&&<Button type="button" variant="outline" size="sm" disabled={isSubmitting} onClick={()=>void removeExistingTenant(tenant.id)}>Remove tenant</Button>}
                       </div>
                     </div>
                   </CardHeader>
@@ -809,24 +830,21 @@ const AddTenant = () => {
           </div>
         )}
 
-        {!readOnly && (
+        {!readOnly && (editMode||replacementMode||!intakeBlocked) && (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-2xl font-bold">
-                  {adminMode&&existingTenants.length>0?'Replacement tenant':existingTenants.length > 0 ? 'Add New Tenants' : 'Tenant Information'}
+                  {replacementMode?'Replace Tenant':editMode?'Edit Tenant':'Add New Tenant'}
                 </h2>
                 <p className="text-muted-foreground">
                   {existingTenants.length > 0
-                    ? adminMode?'Enter the replacement tenant and rental details.':'Add additional tenants to this property'
+                    ? replacementMode?'Replacement requires explicit confirmation and retains the previous tenancy in history.':'Manage the selected existing tenant.'
                     : 'Enter tenant details for this property'
                   }
                 </p>
               </div>
-              {!adminMode&&<Button onClick={addTenant} variant="outline">
-                <Plus className="h-4 w-4 mr-2" />
-                {existingTenants.length > 0 ? 'Add Another Tenant' : 'Add New Tenant'}
-              </Button>}
+
             </div>
 
             {tenants.map((tenant, index) => (
@@ -865,7 +883,7 @@ const AddTenant = () => {
                           id={`firstName - ${tenant.id} `}
                           value={tenant.firstName}
                           onChange={(e) => handleInputChange(tenant.id, 'firstName', e.target.value)}
-                          placeholder="Enter first name"
+                          placeholder="Enter first name" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.firstName'}
                         />
                       </div>
                       <div>
@@ -874,7 +892,7 @@ const AddTenant = () => {
                           id={`lastName - ${tenant.id} `}
                           value={tenant.lastName}
                           onChange={(e) => handleInputChange(tenant.id, 'lastName', e.target.value)}
-                          placeholder="Enter last name"
+                          placeholder="Enter last name" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.lastName'}
                         />
                       </div>
                       <div>
@@ -884,7 +902,7 @@ const AddTenant = () => {
                           type="email"
                           value={tenant.email}
                           onChange={(e) => handleInputChange(tenant.id, 'email', e.target.value)}
-                          placeholder="tenant@example.com"
+                          placeholder="tenant@example.com" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.email'}
                         />
                       </div>
                       <div>
@@ -896,7 +914,7 @@ const AddTenant = () => {
                             value={tenant.phone}
                             onChange={(e) => handleInputChange(tenant.id, 'phone', e.target.value)}
                             placeholder="+9193 XXXXXX"
-                            className={tenant.searchError ? "border-red-500" : tenant.userInfo ? "border-green-500" : ""}
+                            className={tenant.searchError ? "border-red-500" : tenant.userInfo ? "border-green-500" : ""} data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.phone'}
                           />
                           {tenant.searchingUser && (
                             <Loader2 className="absolute right-3 top-1/2 transform -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" />
@@ -938,7 +956,7 @@ const AddTenant = () => {
                           id={`emergencyContact - ${tenant.id} `}
                           value={tenant.emergencyContact}
                           onChange={(e) => handleInputChange(tenant.id, 'emergencyContact', e.target.value)}
-                          placeholder="Emergency contact name and phone"
+                          placeholder="Emergency contact name and phone" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.emergencyContact'}
                         />
                       </div>
 
@@ -946,7 +964,7 @@ const AddTenant = () => {
                         <Checkbox
                           id={`isMarried - ${tenant.id} `}
                           checked={tenant.isMarried}
-                          onCheckedChange={(checked) => handleMaritalStatusChange(tenant.id, checked as boolean)}
+                          onCheckedChange={(checked) => handleMaritalStatusChange(tenant.id, checked as boolean)} data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.isMarried'}
                         />
                         <Label
                           htmlFor={`isMarried - ${tenant.id} `}
@@ -971,7 +989,7 @@ const AddTenant = () => {
                             id={`spouseFirstName - ${tenant.id} `}
                             value={tenant.spouse?.firstName || ''}
                             onChange={(e) => handleSpouseChange(tenant.id, 'firstName', e.target.value)}
-                            placeholder="Enter spouse first name"
+                            placeholder="Enter spouse first name" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.spouse.firstName'}
                           />
                         </div>
                         <div>
@@ -980,7 +998,7 @@ const AddTenant = () => {
                             id={`spouseLastName - ${tenant.id} `}
                             value={tenant.spouse?.lastName || ''}
                             onChange={(e) => handleSpouseChange(tenant.id, 'lastName', e.target.value)}
-                            placeholder="Enter spouse last name"
+                            placeholder="Enter spouse last name" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.spouse.lastName'}
                           />
                         </div>
                         <div>
@@ -990,7 +1008,7 @@ const AddTenant = () => {
                             type="email"
                             value={tenant.spouse?.email || ''}
                             onChange={(e) => handleSpouseChange(tenant.id, 'email', e.target.value)}
-                            placeholder="spouse@example.com"
+                            placeholder="spouse@example.com" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.spouse.email'}
                           />
                         </div>
                         <div>
@@ -999,7 +1017,7 @@ const AddTenant = () => {
                             id={`spousePhone - ${tenant.id} `}
                             value={tenant.spouse?.phone || ''}
                             onChange={(e) => handleSpouseChange(tenant.id, 'phone', e.target.value)}
-                            placeholder="+9193 XXXXXX"
+                            placeholder="+9193 XXXXXX" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.spouse.phone'}
                           />
                         </div>
                         <div>
@@ -1027,7 +1045,7 @@ const AddTenant = () => {
                             id={`spouseEmployer - ${tenant.id} `}
                             value={tenant.spouse?.employer || ''}
                             onChange={(e) => handleSpouseChange(tenant.id, 'employer', e.target.value)}
-                            placeholder="Company name"
+                            placeholder="Company name" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.spouse.employer'}
                           />
                         </div>
                         <div className="md:col-span-2">
@@ -1037,14 +1055,14 @@ const AddTenant = () => {
                             value={tenant.spouse?.notes || ''}
                             onChange={(e) => handleSpouseChange(tenant.id, 'notes', e.target.value)}
                             placeholder="Any additional notes about the spouse"
-                            rows={2}
+                            rows={2} data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.spouse.notes'}
                           />
                         </div>
                       </div>
                     </div>
                   )}
 
-                  <InventoryEditor items={tenant.inventory} disabled={tenant.agreementInventory?.status==='agreed'} onChange={items=>setTenants(current=>current.map(row=>row.id===tenant.id?{...row,inventory:items,inventoryTouched:true}:row))}/>
+                  <div className="contents" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.inventory'}><InventoryEditor items={tenant.inventory} disabled={tenant.agreementInventory?.status==='agreed'} onChange={items=>setTenants(current=>current.map(row=>row.id===tenant.id?{...row,inventory:items,inventoryTouched:true}:row))}/></div>
                   {tenant.agreementInventory?.status==='agreed'&&<p className="text-sm text-muted-foreground">Confirmed inventory is immutable. Prepare an explicit amendment or renewal from the agreement workspace.</p>}
                   <div>
                     <h4 className="text-sm font-medium mb-3 flex items-center gap-2">
@@ -1058,7 +1076,7 @@ const AddTenant = () => {
                           id={`monthlyRent - ${tenant.id} `}
                           value={tenant.monthlyRent}
                           onChange={(e) => handleInputChange(tenant.id, 'monthlyRent', e.target.value)}
-                          placeholder="2500"
+                          placeholder="2500" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.monthlyRent'}
                         />
                         <AmountInWords amount={tenant.monthlyRent}/>
                       </div>
@@ -1068,12 +1086,12 @@ const AddTenant = () => {
                           id={`securityDeposit - ${tenant.id} `}
                           value={tenant.securityDeposit}
                           onChange={(e) => handleInputChange(tenant.id, 'securityDeposit', e.target.value)}
-                          placeholder="5000"
+                          placeholder="5000" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.securityDeposit'}
                         />
                         <AmountInWords amount={tenant.securityDeposit}/>
                       </div>
 
-                      <div className="md:col-span-2 mt-2 space-y-4 pt-4 border-t">
+                      <div data-field={'tenants.'+index+'.rentSchedule'} className="md:col-span-2 mt-2 space-y-4 pt-4 border-t">
                         <div className="flex items-center justify-between">
                           <Label className="text-base font-semibold">Monthly Rent Schedule</Label>
                           <Button
@@ -1165,17 +1183,17 @@ const AddTenant = () => {
                           max="31"
                           value={tenant.paymentDueDate}
                           onChange={(e) => handleInputChange(tenant.id, 'paymentDueDate', e.target.value)}
-                          placeholder="e.g., 5 (for 5th of each month)"
+                          placeholder="e.g., 5 (for 5th of each month)" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.paymentDueDate'}
                         />
                       </div>
                       <div className="md:col-span-2 mt-2 border-t pt-4"><h5 className="font-medium">Agreement Details</h5></div>
                       <div>
                         <Label htmlFor={`leaseStartDate-${tenant.id}`}>Agreement Start Date</Label>
-                        <DatePicker id={`leaseStartDate-${tenant.id}`} value={tenant.leaseStartDate} onChange={(value) => handleInputChange(tenant.id, 'leaseStartDate', value)}/>
+                        <DatePicker id={`leaseStartDate-${tenant.id}`} value={tenant.leaseStartDate} onChange={(value) => handleInputChange(tenant.id, 'leaseStartDate', value)} data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.leaseStartDate'}/>
                       </div>
                       <div>
                         <Label htmlFor={`leaseEndDate-${tenant.id}`}>Agreement End Date</Label>
-                        <DatePicker id={`leaseEndDate-${tenant.id}`} value={tenant.leaseEndDate} onChange={(value) => handleInputChange(tenant.id, 'leaseEndDate', value)}/>
+                        <DatePicker id={`leaseEndDate-${tenant.id}`} value={tenant.leaseEndDate} onChange={(value) => handleInputChange(tenant.id, 'leaseEndDate', value)} data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.leaseEndDate'}/>
                       </div>
                       <div>
                         <Label htmlFor={`noticePeriod - ${tenant.id} `}>Notice Period / Early Termination Notice *</Label>
@@ -1183,7 +1201,7 @@ const AddTenant = () => {
                           value={tenant.noticePeriod || ""}
                           onValueChange={(value) => handleInputChange(tenant.id, 'noticePeriod', value)}
                         >
-                          <SelectTrigger id={`noticePeriod - ${tenant.id} `} className="mt-1.5">
+                          <SelectTrigger id={`noticePeriod - ${tenant.id} `} className="mt-1.5" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.noticePeriod'}>
                             <SelectValue placeholder="Select Notice Period" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1203,10 +1221,10 @@ const AddTenant = () => {
                           value={tenant.lockInPeriod}
                           onChange={(e) => handleInputChange(tenant.id, 'lockInPeriod', e.target.value)}
                           placeholder="Specify lock-in period in months"
-                          className="mt-1.5"
+                          className="mt-1.5" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.lockInPeriod'}
                         />
                       </div>
-                      <NextAgreementFields idPrefix={`tenant-${tenant.id}-next-agreement`} enabled={tenant.addNextAgreementManually} currentAgreementEndDate={tenant.leaseEndDate} value={tenant.nextAgreementDraft} onEnabledChange={enabled=>setTenants(current=>current.map(item=>item.id===tenant.id?{...item,addNextAgreementManually:enabled}:item))} onChange={draft=>setTenants(current=>current.map(item=>item.id===tenant.id?{...item,nextAgreementDraft:draft}:item))}/>
+                      <div className="contents" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.nextAgreementDraft'}><NextAgreementFields idPrefix={`tenant-${tenant.id}-next-agreement`} enabled={tenant.addNextAgreementManually} currentAgreementEndDate={tenant.leaseEndDate} value={tenant.nextAgreementDraft} onEnabledChange={enabled=>setTenants(current=>current.map(item=>item.id===tenant.id?{...item,addNextAgreementManually:enabled}:item))} onChange={draft=>setTenants(current=>current.map(item=>item.id===tenant.id?{...item,nextAgreementDraft:draft}:item))}/></div>
                     </div>
                   </div>
 
@@ -1216,7 +1234,7 @@ const AddTenant = () => {
                       Background Information
                     </h4>
                     <div className="space-y-4">
-                      <StructuredAddressFields legend="Previous residential address (optional)" optional error={tenant.addressError} value={tenant.previousAddressStructured||readPreviousAddress(tenant as unknown as Record<string,unknown>)} onChange={value=>setTenants(previous=>previous.map(row=>row.id===tenant.id?{...row,previousAddressStructured:value,previousAddress:propertyAddressDisplay(value),addressTouched:true,addressError:''}:row))} disabled={isSubmitting}/>
+                      <div className="contents" data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.previousAddressStructured'}><StructuredAddressFields legend="Previous residential address (optional)" optional error={tenant.addressError} value={tenant.previousAddressStructured||readPreviousAddress(tenant as unknown as Record<string,unknown>)} onChange={value=>setTenants(previous=>previous.map(row=>row.id===tenant.id?{...row,previousAddressStructured:value,previousAddress:propertyAddressDisplay(value),addressTouched:true,addressError:''}:row))} disabled={isSubmitting}/></div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                           <Label htmlFor={`employmentStatus - ${tenant.id} `}>Employment Status</Label>
@@ -1237,7 +1255,7 @@ const AddTenant = () => {
                         <div>
                           <Label htmlFor={`employer - ${tenant.id} `}>Employer/Company</Label>
                           <Input id={`employer - ${tenant.id} `} value={tenant.employer} placeholder="Company name"
-                            onChange={(e) => handleInputChange(tenant.id, 'employer', e.target.value)} />
+                            onChange={(e) => handleInputChange(tenant.id, 'employer', e.target.value)} data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.employer'} />
                         </div>
 
                       </div>
@@ -1245,7 +1263,7 @@ const AddTenant = () => {
                       <div>
                         <Label htmlFor={`notes - ${tenant.id} `}>Additional Notes</Label>
                         <Textarea id={`notes - ${tenant.id} `} value={tenant.notes} rows={3} placeholder="Any additional notes about the tenant"
-                          onChange={(e) => handleInputChange(tenant.id, 'notes', e.target.value)} />
+                          onChange={(e) => handleInputChange(tenant.id, 'notes', e.target.value)} data-field={'tenants.'+tenants.findIndex(row=>row.id===tenant.id)+'.notes'} />
                       </div>
 
                     </div>
@@ -1254,9 +1272,9 @@ const AddTenant = () => {
               </Card>
             ))}
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-3">
               <Button 
-                onClick={handleSubmit} 
+                onClick={()=>void handleSubmit(replacementMode?'replace':'assign')}
                 disabled={isSubmitting || isSuccess} 
                 size="lg" 
                 className={`px-8 transition-all ${isSuccess ? 'bg-green-600 text-white opacity-100 hover:bg-green-700 disabled:opacity-100' : ''}`}
@@ -1274,7 +1292,7 @@ const AddTenant = () => {
                 ) : (
                   <>
                     <UserPlus className="h-4 w-4 mr-2" />
-                    {adminMode?(existingTenants.length?'Replace Tenant':'Assign Tenant'):editingTenantId?'Save Tenant Details':`Add Tenant${tenants.length > 1 ? 's' : ''}`}
+                    {replacementMode?'Replace Tenant':editingTenantId?'Save Tenant Details':'Add New Tenant'}
                   </>
                 )}
               </Button>

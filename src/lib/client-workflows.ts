@@ -1,11 +1,12 @@
+import {readFormResponse,FormRequestError} from './form-response';
 import {calculateAgreementEndDate,agreementMonths,type RentScheduleRow} from './rent-schedule';
 import {rentDate} from './rent-resolution';
 import type {AgreementInventory} from './agreement-inventory';
 import { apiFetch } from './api-client';
 
 export async function workflowRequest<T>(path:string,body?:unknown,method=body===undefined?'GET':'POST',headers:Record<string,string>={}):Promise<T> {
-  const response=await apiFetch(`/api/${path}`,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)})});
-  const data=await response.json();
+  const response=await apiFetch(`/api/${path}`,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)})}).catch(error=>{if(error instanceof TypeError)throw new FormRequestError('Unable to connect. Check your connection and try again.','network');throw error;});
+  const data=await readFormResponse(response);
   if(!response.ok||data.success===false)throw new Error(data.message||`Request failed (${response.status})`);
   return data as T;
 }

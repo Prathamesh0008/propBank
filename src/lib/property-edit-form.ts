@@ -1,3 +1,4 @@
+import {focusInvalidControl,visibleFormControl,summarizeFormErrors} from './form-feedback';
 import {propertyCategory,structureUsesPlotArea,PROPERTY_STRUCTURES,LEGACY_PROPERTY_STRUCTURES} from './property-category';
 import {readPropertyAddress} from './property-address';
 import {normalizePurpose} from './property-purpose';
@@ -64,13 +65,13 @@ export function propertyEditError(data:Data,dirty:Data,previous:Data) {
 export function focusEditPropertyError(form:HTMLFormElement|null,field:string,section:number,schedule:(callback:FrameRequestCallback)=>number=callback=>requestAnimationFrame(callback)) {
   if(!form)return;
   schedule(()=>{
+    if(form.ownerDocument)summarizeFormErrors(form);
     const scope=form.querySelector<HTMLElement>(`[data-edit-section="${section}"]`)||form;
-    const controls=Array.from(scope.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button[role="combobox"]')).filter(control=>!control.matches(':disabled')&&control.type!=='hidden'&&control.type!=='file');
+    const controls=Array.from(scope.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button[role="combobox"]')).filter(visibleFormControl);
     const leaf=field.split('.').at(-1);
     const target=controls.find(control=>control.name===field||control.name.startsWith(field+'.')||!!leaf&&control.id.endsWith('-'+leaf))
       ||controls.find(control=>control.getAttribute('aria-invalid')==='true')
       ||controls.find(control=>!control.checkValidity())||controls[0];
-    target?.scrollIntoView({block:'center'});
-    target?.focus({preventScroll:true});
+    focusInvalidControl(target);
   });
 }

@@ -1,4 +1,6 @@
 "use client";
+import {showFieldErrors} from '@/lib/form-feedback';
+import {FormRequestError} from '@/lib/form-response';
 import {hasEligibleAgreement} from "@/lib/agreement-eligibility";
 import {formatDisplayDate, formatDisplayDateTime} from '@/lib/date-format';
 
@@ -22,7 +24,7 @@ import AmountInWords from '@/components/AmountInWords';
 
 export default function AgreementWorkflow({renew}:{renew:boolean}) {
   const {propertyId}=useParams();const {user,loading:authLoading}=useAuth();const cache=useQueryClient();
-  const submitting=useRef(false);
+  const submitting=useRef(false),validationRoot=useRef<HTMLElement>(null);
   const [renewalRows,setRenewalRows]=useState<RentScheduleRow[]>([]);
   const [renewInventoryVersion,setRenewInventoryVersion]=useState(0);
   const [renewInventory,setRenewInventory]=useState(false),[inventoryTenant,setInventoryTenant]=useState(''),[inventory,setInventory]=useState<InventoryItem[]>([]);
@@ -48,9 +50,9 @@ export default function AgreementWorkflow({renew}:{renew:boolean}) {
       await workflowRequest(endpoint,body);
       await Promise.all([query.refetch(),cache.invalidateQueries({queryKey:['agreementInventory']}),cache.invalidateQueries({queryKey:['userProperties']}),cache.invalidateQueries({queryKey:['property',property.id]})]);
       setFeedback(action==='reject'?'Request rejected.':renew&&action==='approve'?'Renewal approved. Agreed terms updated.':!renew&&action==='terminate'?'Agreement terminated; history retained.':owner&&!renew?'Notice recorded. Final termination requires an owner decision.':'Request submitted; pending owner approval.');
-    }catch(error){setFailure(error instanceof Error?error.message:'Could not save agreement');}finally{submitting.current=false;setBusy(false);}
+    }catch(error){if(error instanceof FormRequestError&&error.kind==='validation'&&validationRoot.current)showFieldErrors(validationRoot.current,Object.fromEntries(Object.entries(error.fields).map(([key,value])=>[key.replace(/^terms\./,''),value])));setFailure(error instanceof Error?error.message:'Could not save agreement');}finally{submitting.current=false;setBusy(false);}
   }
-  return <main className={`container mx-auto max-w-5xl px-4 py-8 space-y-5 ${styles.workspace}`}>
+  return <main ref={validationRoot} className={`container mx-auto max-w-5xl px-4 py-8 space-y-5 ${styles.workspace}`}>
     <Link className={styles.back} to="/manage-property">← Manage Property</Link>
     <Card className={styles.panel}><CardHeader><CardTitle>{renew?'Agreement renewal':'Agreement termination'}</CardTitle></CardHeader><CardContent className="space-y-5">
       {(authLoading||query.isLoading)&&<p role="status">Loading agreement…</p>}

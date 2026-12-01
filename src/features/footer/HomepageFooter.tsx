@@ -16,8 +16,8 @@ const exploreLinks = [
   ["/sell", "List a property"], ["/properties?projectCondition=New%20Project", "New projects"],
 ] as const;
 const managementLinks = [
-  ["/manage-property", "Manage your properties"], ["/manage-property", "Tenants & agreements"],
-  ["/manage-property", "Rent & payment records"], ["/services", "Property services"], ["/visit-planner", "Visit planner"],
+  ["/manage-property", "Manage your properties"],
+["/services", "Property services"], ["/visit-planner", "Visit planner"],
 ] as const;
 const companyLinks = [
   ["/about", "About PropBank"], ["/blog", "Journal"], ["/faq", "FAQs"],

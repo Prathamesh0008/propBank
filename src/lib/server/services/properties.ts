@@ -1,3 +1,5 @@
+import {tenantIntakeBlocked} from '@/lib/tenant-intake-state';
+import {propertyHasActiveTenancy,changedTenancyField,ACTIVE_TENANCY_EDIT_NOTICE} from '@/lib/property-tenancy-edit';
 import {publicPropertyLocation,publicPropertyTitle} from '@/lib/public-property-location';
 import {assertPersonalAddressKeys} from '@/lib/personal-address';
 import {resolvePropertyAddress} from '@/lib/property-address';
@@ -156,7 +158,7 @@ export async function readProperty(request:Request,id:string) {
     const relationships={ownerUID:s(property.ownerUID),tenants:(tenants.length?tenants:[{email:s(property.tenantEmail),isActive:property.rentalStatus==='rented'}]) as Parameters<typeof isPropertyTenant>[1]['tenants']};
     const role=user.role==='admin'?'admin':user.uid===property.ownerUID?'owner':user.role==='agent'&&user.uid===property.submittedByUID?'agent':isPropertyTenant(user,relationships)?'tenant':'';
     if(property.listingType==='manage'&&!['owner','admin'].includes(role))throw new AccessError(403,'Owner access required');
-    if(role)return jsonResponse({success:true,property:propertyResponse(property,'normal',role)});
+    if(role){const response=propertyResponse(property,'normal',role);if(['owner','admin'].includes(role)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();response.hasActiveTenancy=records.docs.length>50||propertyHasActiveTenancy(property,records.docs.map(d=>d.data()));const invitations=await getDatabase().collection('relationship_links').where('propertyId','==',id).limit(101).get();response.tenantIntakeBlocked=tenantIntakeBlocked(property,records.docs.map(d=>d.data()),invitations.docs.map(d=>d.data()));}return jsonResponse({success:true,property:response});}
   }
   if(!available(property,property))return propertyError('Property not found',404);
   return jsonResponse({success:true,property:publicPropertyResponse(property)});
@@ -346,6 +348,7 @@ export async function updateProperty(request:Request,id:string) {
   const existing=await getProperty(id);
   if(!existing) return propertyError('Property not found',404);
   requirePropertyEditor(user,existing);
+  if(changedTenancyField(req,existing)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();if(records.docs.length>50||propertyHasActiveTenancy(existing,records.docs.map(d=>d.data())))throw new ApiError(409,ACTIVE_TENANCY_EDIT_NOTICE);}
   guardRentFields(req,existing);const expectedRentVersion=req.expectedRentTermsVersion??Number(existing.rentTermsVersion||0);delete req.expectedRentTermsVersion;for(const key of rentProtectedFields)delete req[key];
   if(!Number.isInteger(expectedRentVersion))return propertyError('Invalid rental terms version',400);
   if(user.role!=='admin'&&user.uid!==existing.ownerUID&&isRecord(req.preLeased)&&'existingTenant' in req.preLeased)return propertyError('Only the owner or an administrator may edit existing tenant details',403);
@@ -469,6 +472,9 @@ async function writeProperty(id:string,updates:RecordData,user:Awaited<ReturnTyp
       if(addressInputFields.some(key=>key in updates&&JSON.stringify(updates[key])!==JSON.stringify(before.data()?.[key])))updates.addressVersion=expectedAddressVersion+1;
     }
     if(!create) {
+      // Read canonical relationships in this transaction: stale UI/status cannot bypass the lock.
+      const tenancy=await tx.get(db.collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51));
+      if((tenancy.docs.length>50||propertyHasActiveTenancy(before.data()!,tenancy.docs.map(d=>d.data())))&&changedTenancyField(updates,before.data()!))throw new ApiError(409,ACTIVE_TENANCY_EDIT_NOTICE);
       reconcileRentTerms(before.data()!,updates,before.data()!,expectedRentVersion??Number(before.data()?.rentTermsVersion||0));
       applyListingEdit(before.data()||{},updates,user.uid);
       if(Array.isArray(updates.tenants)) {

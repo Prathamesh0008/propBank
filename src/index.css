@@ -135,3 +135,7 @@ All colors MUST be HSL.
     border: 1px solid hsl(var(--border));
   }
 }
+
+/* Invalid form controls retain native/React validation semantics. */
+:is(input,select,textarea,button[role="combobox"],button[role="checkbox"],button[role="radio"],button[aria-pressed])[aria-invalid="true"] { border-color:#b42318!important; outline-color:#b42318; scroll-margin-top:112px; }
+[data-form-field-message], [data-form-error-summary] { color:#b42318; font-size:13px; line-height:1.5; margin-block:6px; }

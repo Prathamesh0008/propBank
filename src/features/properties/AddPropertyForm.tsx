@@ -1,4 +1,5 @@
 "use client";
+import {showFieldErrors} from '@/lib/form-feedback';
 import AdminPropertySections,{ADMIN_PROPERTY_SECTIONS,adminVisibleSections,adminPropertyFieldSection} from '@/features/admin/admin-property-sections';
 import RentScheduleEditor from '@/components/RentScheduleEditor';
 import {validateUnifiedRentSchedule,type RentScheduleRow} from '@/lib/rent-schedule';
@@ -429,7 +430,7 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
     if(issues.length){setWizardError(issues[0].message);return false;}return true;
   };
   const checkStep=(step:number)=>{
-    if(adminIntake&&step===4){try{adminOwnerContact(adminOwner);}catch(e){setWizardError(e instanceof Error?e.message:'Check owner details');return false;}}
+    if(adminIntake&&step===4){try{adminOwnerContact(adminOwner);}catch(e){const message=e instanceof Error?e.message:'Check owner details';setWizardError(message);const field=message.includes('email')?'email':message.includes('mobile')?'phone':'personName';if(wizardForm.current)showFieldErrors(wizardForm.current,{['adminOwner.'+field]:message});return false;}}
     const native=wizardForm.current&&nativeStepError(wizardForm.current,step);
     if(native){setWizardError(native.message);return false;}
     if(!validateSchemaStep(step))return false;
@@ -695,7 +696,7 @@ return true;
         });
       }
     } catch (error) {
-      if(error instanceof PropertySubmissionError&&error.fieldErrors.tenantEmail){goStep(adminIntake?5:4);form.setError('tenantEmail',{type:'server',message:error.fieldErrors.tenantEmail});if(wizardForm.current)focusStepError(wizardForm.current,adminIntake?5:4,'tenantEmail');}setWizardError(error instanceof Error?error.message:'Could not save property.');
+      if(error instanceof PropertySubmissionError){for(const [name,message]of Object.entries(error.fieldErrors))form.setError(name as keyof FormData,{type:'server',message});const name=Object.keys(error.fieldErrors)[0];if(name){const step=adminIntake?adminPropertyFieldSection(name):ownerFieldStep(name);goStep(step);if(wizardForm.current)focusStepError(wizardForm.current,step,name);}}setWizardError(error instanceof Error?error.message:'Could not save property.');
       toast({
         title: "Error",
         description: error instanceof Error?error.message:"Failed to connect to server. Please try again.",

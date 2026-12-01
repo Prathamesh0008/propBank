@@ -1,4 +1,6 @@
 "use client";
+import {readFormResponse,FormRequestError} from '@/lib/form-response';
+import {propertyHasActiveTenancy,isTenancyProtectedField,ACTIVE_TENANCY_EDIT_NOTICE} from '@/lib/property-tenancy-edit';
 import {PropertyIntakeHeader} from './PropertyFormSteps';
 import editStyles from './EditProperty.module.css';
 import {OWNER_STEPS,ownerFieldStep as propertyFieldSection} from './property-form-navigation';
@@ -186,6 +188,7 @@ const EditProperty = () => {
   const queryClient = useQueryClient();
   const isRenewalMode = new URLSearchParams(location.search).get('mode') === 'renewal';
   const [property, setProperty] = useState<Property | null>(null);
+  const contractLocked=propertyHasActiveTenancy(property||{});
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [uploadedInternalImages,setUploadedInternalImages]=useState<string[]>([]);
   const uploadLock=useRef(false),hydratedId=useRef<string>('');
@@ -509,7 +512,7 @@ const EditProperty = () => {
         body: JSON.stringify(payload)
       });
 
-      const result = await response.json();
+      const result = await readFormResponse(response);
 
       if (response.ok&&result.success) {
         if(result.property){
@@ -593,7 +596,7 @@ const EditProperty = () => {
           {property.updatedAt&&<p className="mb-3 text-xs text-muted-foreground">Last modified: {formatDisplayDateTime(property.updatedAt)}</p>}
           <CardContent>
             <Form {...form}>
-              <form data-demo-autofill="off" ref={editForm} noValidate onSubmit={submitEdit} className={`${styles.formBody} space-y-4`}>
+              <form data-demo-autofill="off" ref={editForm} noValidate onSubmit={submitEdit} className={`${styles.formBody} space-y-4`}>{contractLocked&&<p role="note" className="rounded border border-[#c89432] bg-[#faf7f1] p-3 text-sm text-[#0b1d39]">{ACTIVE_TENANCY_EDIT_NOTICE}</p>}
 
 <fieldset className={editStyles.section} data-edit-section={1} disabled={busy||!isPropertyEditable()} aria-labelledby="edit-property-section-1"><h2 id="edit-property-section-1">{OWNER_STEPS[0]}</h2>
 <ClientPropertyFields form={form} disabled={busy||!isPropertyEditable()} section="details"/>
@@ -626,7 +629,7 @@ const EditProperty = () => {
 <FormField
                     control={form.control}
                     name="listingType"
-                    render={({ field }) => (
+                    render={({ field }) => (<fieldset disabled={contractLocked} className="contents">{(
                       <FormItem>
                         <FormLabel>Listing Type</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value} disabled={!isPropertyEditable()}>
@@ -645,10 +648,10 @@ const EditProperty = () => {
                         </Select>
                         <FormMessage />
                       </FormItem>
-                    )}
+                    )}</fieldset>)}
                   />
-{includesRent&&<FormField control={form.control} name="rentalStatus" render={({field})=><FormItem><FormLabel>Rental Status</FormLabel><Select onValueChange={field.onChange} value={field.value||''}><FormControl><SelectTrigger><SelectValue placeholder="Select rental status"/></SelectTrigger></FormControl><SelectContent>{field.value&&!['available','rented'].includes(field.value)&&<SelectItem value={field.value}>{field.value}</SelectItem>}<SelectItem value="available">Available for Rent</SelectItem><SelectItem value="rented">Already Rented Out</SelectItem></SelectContent></Select><FormMessage/></FormItem>}/>}
-<PropertyPurposeFields form={form} existingLease={property?.listingType==='pre_leased'?property.preLeased:undefined} onEvidence={(kind,file)=>{if(file){const error=validateSupportingDocuments([file]);if(error){setLeaseFiles(previous=>({...previous,[kind]:undefined}));toast({title:"Invalid evidence",description:error,variant:"destructive"});return;}}setLeaseFiles(previous=>({...previous,[kind]:file||undefined}));}}/>
+{includesRent&&<FormField control={form.control} name="rentalStatus" render={({field})=>(<fieldset disabled={contractLocked} className="contents">{<FormItem><FormLabel>Rental Status</FormLabel><Select onValueChange={field.onChange} value={field.value||''}><FormControl><SelectTrigger><SelectValue placeholder="Select rental status"/></SelectTrigger></FormControl><SelectContent>{field.value&&!['available','rented'].includes(field.value)&&<SelectItem value={field.value}>{field.value}</SelectItem>}<SelectItem value="available">Available for Rent</SelectItem><SelectItem value="rented">Already Rented Out</SelectItem></SelectContent></Select><FormMessage/></FormItem>}</fieldset>)}/>}
+<fieldset disabled={contractLocked} className="contents"><PropertyPurposeFields form={form} existingLease={property?.listingType==='pre_leased'?property.preLeased:undefined} onEvidence={(kind,file)=>{if(file){const error=validateSupportingDocuments([file]);if(error){setLeaseFiles(previous=>({...previous,[kind]:undefined}));toast({title:"Invalid evidence",description:error,variant:"destructive"});return;}}setLeaseFiles(previous=>({...previous,[kind]:file||undefined}));}}/></fieldset>
 {includesSale&&<FormField
                       control={form.control}
                       name="saleStatus"
@@ -673,7 +676,7 @@ const EditProperty = () => {
 {includesRent&&<><FormField
                         control={form.control}
                         name={form.watch("rentalStatus") === "rented" ? "monthlyRent" : "expectedRent"}
-                        render={({ field }) => (
+                        render={({ field }) => (<fieldset disabled={contractLocked&&isTenancyProtectedField(String(form.watch("rentalStatus") === "rented" ? "monthlyRent" : "expectedRent"))} className="contents">{(
                           <FormItem>
                             <FormLabel>{form.watch("rentalStatus") === "rented" ? "Finalized Monthly Rent (₹) *" : "Expected Monthly Rent (₹) *"}</FormLabel>
                             <FormControl>
@@ -687,7 +690,7 @@ const EditProperty = () => {
                             <AmountInWords amount={field.value}/>
                             <FormMessage />
                           </FormItem>
-                        )}
+                        )}</fieldset>)}
                       /></>}
 {includesSale&&<FormField
                       control={form.control}
@@ -774,8 +777,8 @@ const EditProperty = () => {
   <legend className="font-semibold mb-3">Unit &amp; Area Details</legend>
   {!['residential','commercial'].includes(editCategory||'')&&<FormField control={form.control} name="unitNumber" render={({field})=><FormItem><FormLabel>{getUnitLabel()}</FormLabel><FormControl><Input disabled={!isPropertyEditable()} {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}/>}
   {!editPlotStructure&&<FormField control={form.control} name="floor" render={({field})=><FormItem><FormLabel>Floor</FormLabel><FormControl><Input disabled={!isPropertyEditable()} {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}/>}
-  {([['carpetArea','Carpet Area','carpetAreaUnit'],['constructedArea','Built-up / Constructed Area','constructedAreaUnit'],['plotArea','Plot Area','plotAreaUnit']] as const).filter(([name])=>editPlotStructure?name==='plotArea':name!=='plotArea').map(([name,label,unitName])=><FormField key={name} control={form.control} name={name} render={({field})=><FormItem><FormLabel>{label}</FormLabel><div className={editStyles.measurementGrid}><FormControl><Input type="number" min="0" disabled={!isPropertyEditable()} {...field} value={field.value||''}/></FormControl><FormField control={form.control} name={unitName} render={({field:unit})=><FormItem><FormControl><select aria-label={`${label} unit`} disabled={!isPropertyEditable()} className="h-10 rounded border bg-background px-3" {...unit} value={unit.value||''}><option value="">Choose unit</option>{unit.value&&!(name==='plotArea'?['sq ft','sq m','sq yd','acre','hectare']:['sq ft','sq m','sq yd']).includes(unit.value)&&<option value={unit.value}>{unit.value}</option>}{(name==='plotArea'?['sq ft','sq m','sq yd','acre','hectare']:['sq ft','sq m','sq yd']).map(value=><option key={value} value={value}>{value}</option>)}</select></FormControl><FormMessage/></FormItem>}/></div><FormMessage/></FormItem>}/>)}
-  {!editCategory&&(['areaUnit',...(editPlotStructure?['carpetAreaUnit','constructedAreaUnit']:['plotAreaUnit'])] as Array<'areaUnit'|'carpetAreaUnit'|'constructedAreaUnit'|'plotAreaUnit'>).map(name=><FormField key={name} control={form.control} name={name} render={({field})=><FormItem><FormLabel>{name==='areaUnit'?'Area unit':name==='plotAreaUnit'?'Plot area unit':name==='carpetAreaUnit'?'Carpet area unit':'Built-up / Constructed area unit'}</FormLabel><FormControl><select aria-label={name} className="h-10 rounded border bg-background px-3" {...field} value={field.value||''}><option value="">Choose unit</option>{field.value&&!['sq ft','sq m','sq yd','acre','hectare'].includes(field.value)&&<option value={field.value}>{field.value}</option>}{(name==='areaUnit'||name==='plotAreaUnit'?['sq ft','sq m','sq yd','acre','hectare']:['sq ft','sq m','sq yd']).map(value=><option key={value} value={value}>{value}</option>)}</select></FormControl><FormMessage/></FormItem>}/>)}
+  {([['carpetArea','Carpet Area','carpetAreaUnit'],['constructedArea','Built-up / Constructed Area','constructedAreaUnit'],['plotArea','Plot Area','plotAreaUnit']] as const).filter(([name])=>editPlotStructure?name==='plotArea':name!=='plotArea').map(([name,label,unitName])=><FormField key={name} control={form.control} name={name} render={({field})=>(<fieldset disabled={contractLocked&&isTenancyProtectedField(String(name))} className="contents">{<FormItem><FormLabel>{label}</FormLabel><div className={editStyles.measurementGrid}><FormControl><Input type="number" min="0" disabled={!isPropertyEditable()} {...field} value={field.value||''}/></FormControl><FormField control={form.control} name={unitName} render={({field:unit})=><FormItem><FormControl><select aria-label={`${label} unit`} disabled={!isPropertyEditable()} className="h-10 rounded border bg-background px-3" {...unit} value={unit.value||''}><option value="">Choose unit</option>{unit.value&&!(name==='plotArea'?['sq ft','sq m','sq yd','acre','hectare']:['sq ft','sq m','sq yd']).includes(unit.value)&&<option value={unit.value}>{unit.value}</option>}{(name==='plotArea'?['sq ft','sq m','sq yd','acre','hectare']:['sq ft','sq m','sq yd']).map(value=><option key={value} value={value}>{value}</option>)}</select></FormControl><FormMessage/></FormItem>}/></div><FormMessage/></FormItem>}</fieldset>)}/>)}
+  {!editCategory&&(['areaUnit',...(editPlotStructure?['carpetAreaUnit','constructedAreaUnit']:['plotAreaUnit'])] as Array<'areaUnit'|'carpetAreaUnit'|'constructedAreaUnit'|'plotAreaUnit'>).map(name=><FormField key={name} control={form.control} name={name} render={({field})=>(<fieldset disabled={contractLocked&&isTenancyProtectedField(String(name))} className="contents">{<FormItem><FormLabel>{name==='areaUnit'?'Area unit':name==='plotAreaUnit'?'Plot area unit':name==='carpetAreaUnit'?'Carpet area unit':'Built-up / Constructed area unit'}</FormLabel><FormControl><select aria-label={name} className="h-10 rounded border bg-background px-3" {...field} value={field.value||''}><option value="">Choose unit</option>{field.value&&!['sq ft','sq m','sq yd','acre','hectare'].includes(field.value)&&<option value={field.value}>{field.value}</option>}{(name==='areaUnit'||name==='plotAreaUnit'?['sq ft','sq m','sq yd','acre','hectare']:['sq ft','sq m','sq yd']).map(value=><option key={value} value={value}>{value}</option>)}</select></FormControl><FormMessage/></FormItem>}</fieldset>)}/>)}
 </fieldset>
 </fieldset>
 <fieldset className={editStyles.section} data-edit-section={4} disabled={busy||!isPropertyEditable()} aria-labelledby="edit-property-section-4"><h2 id="edit-property-section-4">{OWNER_STEPS[3]}</h2>
@@ -783,7 +786,7 @@ const EditProperty = () => {
 <FormField
                         control={form.control}
                         name="paymentDueDate"
-                        render={({ field }) => (
+                        render={({ field }) => (<fieldset disabled={contractLocked} className="contents">{(
                           <FormItem>
                             <FormLabel>Payment Due Day</FormLabel>
                             <Select onValueChange={field.onChange} value={field.value} disabled={!isPropertyEditable()}>
@@ -802,11 +805,11 @@ const EditProperty = () => {
                             </Select>
                             <FormMessage />
                           </FormItem>
-                        )}
-                      /><FormField control={form.control} name="agreementPeriod" render={({field})=><FormItem><FormLabel>Agreement Period (in months)</FormLabel><FormControl><Input type="number" min="1"  {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}/><FormField
+                        )}</fieldset>)}
+                      /><FormField control={form.control} name="agreementPeriod" render={({field})=>(<fieldset disabled={contractLocked} className="contents">{<FormItem><FormLabel>Agreement Period (in months)</FormLabel><FormControl><Input type="number" min="1"  {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}</fieldset>)}/><FormField
                         control={form.control}
                         name="agreementStartDate"
-                        render={({ field }) => (
+                        render={({ field }) => (<fieldset disabled={contractLocked} className="contents">{(
                           <FormItem>
                             <FormLabel>Lease Start Date</FormLabel>
                             <FormControl>
@@ -818,11 +821,11 @@ const EditProperty = () => {
                             </FormControl>
                             <FormMessage />
                           </FormItem>
-                        )}
+                        )}</fieldset>)}
                       /><FormField
                         control={form.control}
                         name="agreementEndDate"
-                        render={({ field }) => (
+                        render={({ field }) => (<fieldset disabled={contractLocked} className="contents">{(
                           <FormItem>
                             <FormLabel>Lease End Date</FormLabel>
                             <FormControl>
@@ -834,10 +837,10 @@ const EditProperty = () => {
                             </FormControl>
                             <FormMessage />
                           </FormItem>
-                        )}
+                        )}</fieldset>)}
                       />
-<FormField control={form.control} name="noticePeriod" render={({field})=><FormItem><FormLabel>Notice / Early Termination Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}/><FormField control={form.control} name="lockInPeriod" render={({field})=><FormItem><FormLabel>Lock-in Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}/>
-</div><div className="grid gap-4 sm:grid-cols-2">{(["escalationPercentage","escalationAmount"] as const).map(name=><FormField key={name} control={form.control} name={name} render={({field})=><FormItem><FormLabel>{name==="escalationPercentage"?"Rent escalation percentage":"Rent escalation fixed amount"}</FormLabel><FormControl><Input {...field} value={field.value||""}/></FormControl>{name==='escalationAmount'&&<AmountInWords amount={field.value}/>}<FormMessage/></FormItem>}/>)}</div><NextAgreementFields preserveInitialValue idPrefix="edit-next-agreement" enabled={!!form.watch('nextAgreementDraft')} currentAgreementEndDate={form.watch('agreementEndDate')||''} value={form.watch('nextAgreementDraft')||emptyNextAgreementDraft()} onEnabledChange={enabled=>form.setValue('nextAgreementDraft',enabled?emptyNextAgreementDraft():null,{shouldDirty:true})} onChange={value=>form.setValue('nextAgreementDraft',value,{shouldDirty:true})}/></>}
+<FormField control={form.control} name="noticePeriod" render={({field})=>(<fieldset disabled={contractLocked} className="contents">{<FormItem><FormLabel>Notice / Early Termination Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}</fieldset>)}/><FormField control={form.control} name="lockInPeriod" render={({field})=>(<fieldset disabled={contractLocked} className="contents">{<FormItem><FormLabel>Lock-in Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}</fieldset>)}/>
+</div><div className="grid gap-4 sm:grid-cols-2">{(["escalationPercentage","escalationAmount"] as const).map(name=><FormField key={name} control={form.control} name={name} render={({field})=>(<fieldset disabled={contractLocked&&isTenancyProtectedField(String(name))} className="contents">{<FormItem><FormLabel>{name==="escalationPercentage"?"Rent escalation percentage":"Rent escalation fixed amount"}</FormLabel><FormControl><Input {...field} value={field.value||""}/></FormControl>{name==='escalationAmount'&&<AmountInWords amount={field.value}/>}<FormMessage/></FormItem>}</fieldset>)}/>)}</div><fieldset disabled={contractLocked} className="contents"><NextAgreementFields preserveInitialValue idPrefix="edit-next-agreement" enabled={!!form.watch('nextAgreementDraft')} currentAgreementEndDate={form.watch('agreementEndDate')||''} value={form.watch('nextAgreementDraft')||emptyNextAgreementDraft()} onEnabledChange={enabled=>form.setValue('nextAgreementDraft',enabled?emptyNextAgreementDraft():null,{shouldDirty:true})} onChange={value=>form.setValue('nextAgreementDraft',value,{shouldDirty:true})}/></fieldset></>}
 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6 border rounded-lg">
                   <div className="lg:col-span-3">
                     <h3 className="text-lg font-semibold mb-2">Unit Condition & Maintenance</h3>
@@ -899,7 +902,7 @@ const EditProperty = () => {
                     <FormField
                       control={form.control}
                       name="maintenanceToBePaidBy"
-                      render={({ field }) => (
+                      render={({ field }) => (<fieldset disabled={contractLocked} className="contents">{(
                         <FormItem>
                           <FormLabel>Maintenance To Be Paid By</FormLabel>
                           <Select onValueChange={field.onChange} value={field.value} disabled={!isPropertyEditable()}>
@@ -916,7 +919,7 @@ const EditProperty = () => {
                           </Select>
                           <FormMessage />
                         </FormItem>
-                      )}
+                      )}</fieldset>)}
                     />
                   )}
                 </div>

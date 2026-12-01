@@ -11,6 +11,10 @@ function render({status='anonymous',loading=false,path='/',href=path}={}){
   const output={};
   const scoped=name=>{
     if(name==='react')return fakeReact;
+    if(name==='@/components/FormValidationFeedback'){
+      const component={},code=ts.transpileModule(fs.readFileSync('src/components/FormValidationFeedback.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+      new Function('exports','require',code)(component,dependency=>dependency==='react'?React:dependency==='@/lib/form-feedback'?require('./fixtures/native-server.cjs').isolated().load(dependency):require(dependency));return component;
+    }
     if(name==='next/navigation')return {usePathname:()=>path,useRouter:()=>({replace:value=>redirects.push(value)})};
     if(name==='@/contexts/AuthContext')return {useAuth:()=>({loading,profileStatus:status})};
     if(name==='@/features/navbar/SiteHeader')return {__esModule:true,default:marker('site-header')};

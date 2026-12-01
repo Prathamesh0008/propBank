@@ -1,4 +1,6 @@
 "use client";
+import {showFieldErrors,scheduleFormFeedback} from '@/lib/form-feedback';
+import {readFormResponse,FormRequestError} from '@/lib/form-response';
 import {formatDisplayDate} from '@/lib/date-format';
 
 
@@ -55,6 +57,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const submittedForm=e.currentTarget as HTMLFormElement;
 
     const nextErrors:Record<string,string>={};
     if(!formData.listingType)nextErrors.listingType='Choose whether you want to buy, rent or sell.';
@@ -65,7 +68,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
     const mobileError=validateIndianContact(formData.mobile);if(mobileError)nextErrors.mobile=mobileError;
     if(formData.requestVisit&&(!formData.visitDate||formData.visitDate<indiaCalendarDate()))nextErrors.visitDate='Choose today or a future date in India.';
     if(formData.requestVisit&&!formData.visitTime)nextErrors.visitTime='Choose a preferred time.';
-    setErrors(nextErrors);if(Object.keys(nextErrors).length)return;
+    setErrors(nextErrors);if(Object.keys(nextErrors).length){scheduleFormFeedback(submittedForm);return;}
 
     setIsSubmitting(true);
 
@@ -107,7 +110,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
         body: JSON.stringify(notificationPayload),
       });
 
-      const data = await response.json();
+      const data = await readFormResponse(response);
 
       if (data.success) {
         toast({
@@ -136,12 +139,8 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
         throw new Error(data.message || "Failed to submit inquiry");
       }
     } catch (error) {
-
-      toast({
-        title: "Error",
-        description: "Failed to submit inquiry. Please try again.",
-        variant: "destructive",
-      });
+      if(error instanceof FormRequestError&&error.kind==='validation'&&submittedForm)showFieldErrors(submittedForm,error.fields);
+      toast({title:error instanceof FormRequestError&&error.status===429?'Please wait':'Error',description:error instanceof FormRequestError?error.message:'Failed to submit inquiry. Please try again.',variant:'destructive'});
     } finally {
       setIsSubmitting(false);
     }
@@ -154,14 +153,14 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
           {/* Buy / Rent Selection */}
           <div className="space-y-2">
             <Label className="text-sm font-medium">I want to</Label>
-            <div className="flex gap-2" role="group" aria-label="I want to">
+            <div className="flex gap-2" role="group" data-field="listingType" aria-label="I want to">
               <Button
                 type="button"
                 variant={formData.listingType === "buy" ? "default" : "outline"}
                 aria-pressed={formData.listingType === "buy"}
                 size="sm"
                 className="flex-1"
-                onClick={() => handleInputChange("listingType", "buy")}
+                onClick={() => handleInputChange("listingType", "buy")} aria-invalid={!!errors.listingType} aria-describedby={errors.listingType?'inquiry-listingType-error':undefined}
               >
                 Buy
               </Button>
@@ -171,7 +170,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
                 aria-pressed={formData.listingType === "rent"}
                 size="sm"
                 className="flex-1"
-                onClick={() => handleInputChange("listingType", "rent")}
+                onClick={() => handleInputChange("listingType", "rent")} aria-invalid={!!errors.listingType} aria-describedby={errors.listingType?'inquiry-listingType-error':undefined}
               >
                 Rent
               </Button>
@@ -181,25 +180,25 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
                 aria-pressed={formData.listingType === "sell"}
                 size="sm"
                 className="flex-1"
-                onClick={() => handleInputChange("listingType", "sell")}
+                onClick={() => handleInputChange("listingType", "sell")} aria-invalid={!!errors.listingType} aria-describedby={errors.listingType?'inquiry-listingType-error':undefined}
               >
                 Sell
               </Button>
             </div>
-            {errors.listingType&&<p role="alert" className="text-sm text-destructive">{errors.listingType}</p>}
+            {errors.listingType&&<p id="inquiry-listingType-error" role="alert" className="text-sm text-destructive">{errors.listingType}</p>}
           </div>
 
           {/* Property Type Selection */}
           <div className="space-y-2">
             <Label className="text-sm font-medium">Property Type</Label>
-            <div className="flex gap-2 flex-wrap" role="group" aria-label="Property type">
+            <div className="flex gap-2 flex-wrap" role="group" data-field="propertyType" aria-label="Property type">
               <Button
                 type="button"
                 variant={formData.propertyType === "residential" ? "default" : "outline"}
                 aria-pressed={formData.propertyType === "residential"}
                 size="sm"
                 className="flex-1 min-w-[80px]"
-                onClick={() => handleInputChange("propertyType", "residential")}
+                onClick={() => handleInputChange("propertyType", "residential")} aria-invalid={!!errors.propertyType} aria-describedby={errors.propertyType?'inquiry-propertyType-error':undefined}
               >
                 Residential
               </Button>
@@ -209,7 +208,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
                 aria-pressed={formData.propertyType === "commercial"}
                 size="sm"
                 className="flex-1 min-w-[80px]"
-                onClick={() => handleInputChange("propertyType", "commercial")}
+                onClick={() => handleInputChange("propertyType", "commercial")} aria-invalid={!!errors.propertyType} aria-describedby={errors.propertyType?'inquiry-propertyType-error':undefined}
               >
                 Commercial
               </Button>
@@ -219,12 +218,12 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
                 aria-pressed={formData.propertyType === "industrial"}
                 size="sm"
                 className="flex-1 min-w-[80px]"
-                onClick={() => handleInputChange("propertyType", "industrial")}
+                onClick={() => handleInputChange("propertyType", "industrial")} aria-invalid={!!errors.propertyType} aria-describedby={errors.propertyType?'inquiry-propertyType-error':undefined}
               >
                 Industrial
               </Button>
             </div>
-            {errors.propertyType&&<p role="alert" className="text-sm text-destructive">{errors.propertyType}</p>}
+            {errors.propertyType&&<p id="inquiry-propertyType-error" role="alert" className="text-sm text-destructive">{errors.propertyType}</p>}
           </div>
 
           {/* Name */}
@@ -237,9 +236,9 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
               value={formData.name}
               onChange={(e) => handleInputChange("name", e.target.value)}
               className="h-9"
-              maxLength={100}
+              maxLength={100} aria-invalid={!!errors.name} aria-describedby={errors.name?'inquiry-name-error':undefined}
             />
-            {errors.name&&<p role="alert" className="text-sm text-destructive">{errors.name}</p>}
+            {errors.name&&<p id="inquiry-name-error" role="alert" className="text-sm text-destructive">{errors.name}</p>}
           </div>
 
           {/* Email */}
@@ -251,9 +250,9 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
               placeholder="Enter your email"
               value={formData.email}
               onChange={(e) => handleInputChange("email", e.target.value)}
-              className="h-9"
+              className="h-9" aria-invalid={!!errors.email} aria-describedby={errors.email?'inquiry-email-error':undefined}
             />
-            {errors.email&&<p role="alert" className="text-sm text-destructive">{errors.email}</p>}
+            {errors.email&&<p id="inquiry-email-error" role="alert" className="text-sm text-destructive">{errors.email}</p>}
           </div>
 
           {/* Mobile */}
@@ -266,9 +265,9 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
               value={formData.mobile}
               inputMode="numeric" autoComplete="tel-national" maxLength={10}
               onChange={(e) => handleInputChange("mobile", e.target.value.replace(/\D/g,'').slice(0,10))}
-              className="h-9"
+              className="h-9" aria-invalid={!!errors.mobile} aria-describedby={errors.mobile?'inquiry-mobile-error':undefined}
             />
-            {errors.mobile&&<p role="alert" className="text-sm text-destructive">{errors.mobile}</p>}
+            {errors.mobile&&<p id="inquiry-mobile-error" role="alert" className="text-sm text-destructive">{errors.mobile}</p>}
           </div>
 
           {/* Request Visit Checkbox */}
@@ -293,14 +292,14 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
                   value={formData.visitDate}
                   onChange={(value) => handleInputChange("visitDate", value)}
                   min={indiaCalendarDate()}
-                  className="h-9"
+                  className="h-9" aria-invalid={!!errors.visitDate} aria-describedby={errors.visitDate?'inquiry-visitDate-error':undefined}
                 />
-                {errors.visitDate&&<p role="alert" className="text-sm text-destructive">{errors.visitDate}</p>}
+                {errors.visitDate&&<p id="inquiry-visitDate-error" role="alert" className="text-sm text-destructive">{errors.visitDate}</p>}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="visitTime" className="text-sm font-medium">Time</Label>
                 <Select value={formData.visitTime} onValueChange={(value) => handleInputChange("visitTime", value)}>
-                  <SelectTrigger className="h-9">
+                  <SelectTrigger data-field="visitTime" className="h-9" aria-invalid={!!errors.visitTime} aria-describedby={errors.visitTime?'inquiry-visitTime-error':undefined}>
                     <SelectValue placeholder="Select time" />
                   </SelectTrigger>
                   <SelectContent>
@@ -316,7 +315,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
                     <SelectItem value="06:00 PM">06:00 PM</SelectItem>
                   </SelectContent>
                 </Select>
-                {errors.visitTime&&<p role="alert" className="text-sm text-destructive">{errors.visitTime}</p>}
+                {errors.visitTime&&<p id="inquiry-visitTime-error" role="alert" className="text-sm text-destructive">{errors.visitTime}</p>}
               </div>
             </div>
           )}

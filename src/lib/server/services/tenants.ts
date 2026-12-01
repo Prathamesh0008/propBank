@@ -1,3 +1,5 @@
+import {tenantIntakeBlocked} from '@/lib/tenant-intake-state';
+import {currentConnectionState} from '@/lib/relationship-link-state';
 import {createPreviousAddress,resolvePreviousAddress,assertPersonalAddressKeys} from '@/lib/personal-address';
 import {propertyEmailContext} from '@/lib/email-design';
 import {stagePropertyParticipantEvents} from './property-effects';
@@ -23,14 +25,24 @@ import { prepareLink, stageLinks, validContact } from './relationship-links';
 import { stageUserEvent, dispatchNotificationIntents, dispatchEmailOutbox, type TransactionalEmailEvent } from './transactional-email';
 const inventoryGuard=(value:RecordData)=>{if(Object.keys(value).some(key=>['agreementinventory','inventoryhistory'].includes(key.toLowerCase())))throw new ApiError(403,'Inventory snapshots are server controlled');};
 const collection=()=>getDatabase().collection(COLLECTIONS.tenants);
+/** Refuse stale projections rather than silently hiding an existing canonical relationship. */
+async function currentTenancyRows(tx:FirebaseFirestore.Transaction,propertyId:string,property:RecordData){
+  const records=await tx.get(collection().where('propertyId','==',propertyId).limit(51));
+  if(records.docs.length>50)throw new ApiError(409,'Tenant history requires review before changing relationships');
+  const previous=Array.isArray(property.tenants)?property.tenants.filter(isRecord):[];
+  const canonical=new Map(records.docs.map(doc=>[doc.id,doc.data()]));
+  if(previous.some((row:RecordData)=>row.isActive===true&&(!row.id||canonical.has(s(row.id))&&canonical.get(s(row.id))?.isActive!==true))||records.docs.some(doc=>doc.data().isActive===true&&!previous.some((row:RecordData)=>row.id===doc.id&&row.isActive===true)))throw new ApiError(409,'Current tenant records are inconsistent. Review Manage Tenancy before adding or replacing a tenant; no relationships were changed.');
+  return {previous,canonical};
+}
 export async function createTenants(request:Request) {
-  const user=await identity(request);let req:RecordData;
-  try{const raw=await readObject(request);if(Array.isArray(raw.tenants))for(const tenant of raw.tenants)if(isRecord(tenant)){Object.assign(tenant,createPreviousAddress(tenant));guardRentFields(tenant);validateTenantRentSchedule(tenant);}req=model('CreateTenantRequest',raw,true);req.expectedPropertyUpdatedAt=raw.expectedPropertyUpdatedAt;if(Array.isArray(raw.tenants)&&Array.isArray(req.tenants))req.tenants=(req.tenants as RecordData[]).map((tenant,index)=>({...tenant,...(isRecord(raw.tenants![index])?(inventoryGuard(raw.tenants[index]),'inventory' in raw.tenants[index]?{inventory:raw.tenants[index].inventory}:{}):{}),...(isRecord(raw.tenants![index])&&raw.tenants[index].nextAgreementDraft!==undefined?{nextAgreementDraft:raw.tenants[index].nextAgreementDraft}:{})}));}catch(error){return plainError(error instanceof Error&&/^(Previous address|rentSchedule|rentScheduleVersion|monthlyRent|price):/.test(error.message)?error.message:'Invalid JSON',400);}
+  const user=await identity(request);let req:RecordData;let validationTenantIndex=0;
+  try{const raw=await readObject(request);if(Array.isArray(raw.tenants))for(const [index,tenant]of raw.tenants.entries())if(isRecord(tenant)){validationTenantIndex=index;Object.assign(tenant,createPreviousAddress(tenant));guardRentFields(tenant);validateTenantRentSchedule(tenant);}req=model('CreateTenantRequest',raw,true);req.expectedPropertyUpdatedAt=raw.expectedPropertyUpdatedAt;req.expectedTenancyRevision=raw.expectedTenancyRevision;if(Array.isArray(raw.tenants)&&Array.isArray(req.tenants))req.tenants=(req.tenants as RecordData[]).map((tenant,index)=>({...tenant,...(isRecord(raw.tenants![index])?(inventoryGuard(raw.tenants[index]),'inventory' in raw.tenants[index]?{inventory:raw.tenants[index].inventory}:{}):{}),...(isRecord(raw.tenants![index])&&raw.tenants[index].nextAgreementDraft!==undefined?{nextAgreementDraft:raw.tenants[index].nextAgreementDraft}:{})}));}catch(error){const known=error instanceof Error&&/^(Previous address|rentSchedule|rentScheduleVersion|monthlyRent|price):/.test(error.message);const message=known?(error as Error).message:'Invalid JSON';const field=known?message.split(':')[0]:'';return jsonResponse({success:false,message,...(field?{fieldErrors:{['tenants.'+validationTenantIndex+'.'+(field==='Previous address'?'previousAddressStructured':field)]:message}}:{})},400);}
+  if(req.expectedTenancyRevision!==undefined&&(!Number.isInteger(req.expectedTenancyRevision)||Number(req.expectedTenancyRevision)<0))return plainError('Expected tenancy revision is invalid',400);
   if(!req.propertyId)return plainError('Property ID is required',400);
   if(!req.ownerUID)return plainError('Owner UID is required',400);
   const tenants=Array.isArray(req.tenants)?req.tenants as RecordData[]:[];
   if(!tenants.length)return plainError('At least one tenant is required',400);
-  if(tenants.length>50)return plainError('At most 50 tenants may be assigned at once',400);
+  if(tenants.length>1)throw new ApiError(409,'Only one tenant may be added at a time. Use Manage Existing Tenancy.','TENANCY_ALREADY_ASSIGNED');
   const ref=getDatabase().collection(COLLECTIONS.properties).doc(s(req.propertyId));const snapshot=await ref.get();
   if(!snapshot.exists)return plainError('Property not found',404);
   const raw=snapshot.data()||{};const property=model('Property',raw);requireOwnerOrAdmin(user,{ownerUID:s(property.ownerUID)});
@@ -57,10 +69,15 @@ export async function createTenants(request:Request) {
     if(fresh.data()?.ownerUID!==req.ownerUID)throw new AccessError(403,'Property owner changed');
     if(req.expectedPropertyUpdatedAt){const at=fresh.data()?.updatedAt,millis=at?.toDate?at.toDate().getTime():new Date(at||0).getTime();if(millis!==new Date(s(req.expectedPropertyUpdatedAt)).getTime())throw new ApiError(409,'Property changed; reload before saving');}
     for(const tenant of added){try{tenant.agreementInventory=inventoryProposal(inventoryInputs.has(s(tenant.id))?inventoryInputs.get(s(tenant.id)):propertyInventory(fresh.data()?.furnishedChecklist),user.uid,0);}catch(error){throw new ApiError(400,error instanceof Error?error.message:'Invalid inventory');}}
-    const previous=Array.isArray(fresh.data()?.tenants)?fresh.data()!.tenants.filter(isRecord):[];
+    const revision=Number(fresh.data()?.tenancyRevision||0);if(req.expectedTenancyRevision!==undefined&&req.expectedTenancyRevision!==revision)throw new ApiError(409,'Tenancy changed; refresh before adding a tenant');
+    const {previous,canonical}=await currentTenancyRows(tx,s(req.propertyId),fresh.data()!);
+    const pending=await tx.get(getDatabase().collection('relationship_links').where('propertyId','==',req.propertyId).limit(101));if(pending.docs.length>100)throw new ApiError(409,'Invitation history requires review');
+    if(tenantIntakeBlocked(fresh.data()!,[...canonical.values()],pending.docs.map(doc=>doc.data())))throw new ApiError(409,'Tenant Already Assigned — This property already has an active tenancy or pending tenancy invitation. Use Manage Existing Tenancy.','TENANCY_ALREADY_ASSIGNED');
     const active=previous.filter((tenant:RecordData)=>tenant.isActive===true);
     for(const tenant of added) {
       if(active.some((existing:RecordData)=>tenant.userUID&&tenant.userUID===existing.userUID||s(tenant.email).trim().toLowerCase()===s(existing.email).trim().toLowerCase()||tenant.phoneE164&&tenant.phoneE164===indianMobile(existing.phone)))throw new ApiError(409,'Tenant already has an active relationship with this property');
+      const candidate=candidates.find(claim=>claim.tenantId===tenant.id);
+      if(candidate?.candidateUID&&active.some((existing:RecordData)=>existing.userUID===candidate.candidateUID)||pending.docs.some(doc=>{const claim=doc.data();return claim.kind==='tenant'&&!['linked','rejected','expired'].includes(currentConnectionState(claim))&&(claim.recipientEmailNormalized===tenant.email||claim.contactE164===tenant.phoneE164||candidate?.candidateUID&&claim.candidateUID===candidate.candidateUID);}))throw new ApiError(409,'Tenant already has an active relationship or pending invitation with this property');
       active.push(tenant);
     }
     if(previous.length+added.length>50)throw new AccessError(403,'Property tenant relationship limit reached');
@@ -81,7 +98,7 @@ export async function createTenants(request:Request) {
         tenancy.agreementHistory=[...history,{action:'tenancy_started',actorUID:user.uid,at:new Date()}];
       }
     }
-    tx.update(ref,{...tenancy,tenants:[...previous,...added],rentalStatus:'rented',listingType:'rent',noticePeriod:tenants[0].noticePeriod,updatedAt:new Date()});
+    tx.update(ref,{...tenancy,tenants:[...previous,...added],tenancyRevision:revision+1,rentalStatus:'rented',...(!previous.some((row:RecordData)=>row.isActive===true)?{listingType:'rent',noticePeriod:tenants[0].noticePeriod}:{}),updatedAt:new Date()});
   });
   if(invitationEvents.length)dispatchEmailOutbox(invitationEvents);
   for(const tenant of added) {
@@ -148,6 +165,7 @@ export async function manageAdminTenancy(request:Request,propertyId:string) {
   let req:RecordData;
   try{req=await readObject(request);}catch{return plainError('Invalid JSON',400);}
   const action=s(req.action);
+  if(action==='replace'&&req.confirmReplacement!==true)return plainError('Confirm replacement explicitly before changing the current tenant',409);
   if(!['assign','replace','remove'].includes(action))return plainError('Invalid tenancy action',400);
   if(!Number.isInteger(req.expectedRevision)||Number(req.expectedRevision)<0)return plainError('Expected tenancy revision is required',400);
   const propertyRef=getDatabase().collection(COLLECTIONS.properties).doc(propertyId);
@@ -179,11 +197,13 @@ export async function manageAdminTenancy(request:Request,propertyId:string) {
     const revision=Number(property.tenancyRevision||0);
     if(revision!==Number(req.expectedRevision))throw new ApiError(409,'Tenancy changed; refresh before continuing');
     if(added){try{added.agreementInventory=inventoryProposal(isRecord(req.tenant)&&'inventory' in req.tenant?req.tenant.inventory:propertyInventory(property.furnishedChecklist),user.uid,0);}catch(error){throw new ApiError(400,error instanceof Error?error.message:'Invalid inventory');}}
-    const previous=Array.isArray(property.tenants)?property.tenants.filter(isRecord):[];
+    const {previous,canonical}=await currentTenancyRows(tx,propertyId,property);
+    if(action==='assign'){const invitations=await tx.get(getDatabase().collection('relationship_links').where('propertyId','==',propertyId).limit(101));if(tenantIntakeBlocked(property,[...canonical.values()],invitations.docs.map(doc=>doc.data())))throw new ApiError(409,'Tenant Already Assigned — Manage the existing tenancy before adding another.','TENANCY_ALREADY_ASSIGNED');}
     const active=previous.filter((tenant:RecordData)=>tenant.isActive===true);
     const activeDocuments=new Map<string,boolean>();
-    for(const tenant of active)if(tenant.id)activeDocuments.set(s(tenant.id),(await tx.get(collection().doc(s(tenant.id)))).exists);
+    for(const tenant of active)if(tenant.id)activeDocuments.set(s(tenant.id),canonical.has(s(tenant.id)));
     const pendingClaims=added?[await prepareLink('tenant',propertyId,s(added.phone),user.uid,ownerUID,s(added.id),added.email)]:[];
+    if(added&&active.some((row:RecordData)=>normalizeEmailAddress(row.email)===normalizeEmailAddress(added!.email)||indianMobile(row.phone)===indianMobile(added!.phone)||row.userUID&&row.userUID===pendingClaims[0]?.candidateUID))throw new ApiError(409,'Tenant already has an active relationship with this property');
     const writeLinks=await stageLinks(tx,pendingClaims);
     const mutationWrites:Array<()=>void>=[];
     let next=previous;
