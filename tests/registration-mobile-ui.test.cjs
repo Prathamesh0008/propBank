@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),ts=require('typescript'),React=require('react');
 const {renderToStaticMarkup}=require('react-dom/server');
-function harness({preflightStatus=200,existing=false,googleName='Google User',failOnce=false,profileStatus=503,profileMessage='Profile save failed',context={},runEffects=false,next='',loginStatus=200,emailVerified=true,loginRole='individual',refreshResult=true,holdLogin,googleError}={}){
+function harness({preflightStatus=200,existing=false,googleName='Google User',failOnce=false,profileStatus=503,profileMessage='Profile save failed',context={},runEffects=false,next='',entryMode='',loginStatus=200,emailVerified=true,loginRole='individual',refreshResult=true,holdLogin,googleError}={}){
  const state=[],calls=[],cache=new Map(),effects=[];const contextState={loading:false,profileStatus:'anonymous',profileError:'',refreshProfile:async()=>{calls.push({url:'context:refresh'});return typeof refreshResult==='function'?refreshResult():refreshResult;},signOut:async()=>{auth.currentUser=null;},...context};let index=0,created=0,profileFailures=failOnce?1:0;
  const user={uid:'firebase-fixture',email:'person@example.invalid',displayName:googleName,emailVerified,photoURL:'',getIdToken:async()=> 'isolated-token',reload:async()=>{}};
  const auth={currentUser:null};const navigation=[];const navigate=value=>navigation.push(value);
@@ -15,8 +15,9 @@ function harness({preflightStatus=200,existing=false,googleName='Google User',fa
   if(name==='@/firebase')return {auth,signInWithGoogle:async()=>{if(googleError)throw googleError;auth.currentUser=user;return {user};},signOutUser:async()=>{auth.currentUser=null;}};
   if(name==='@/contexts/AuthContext')return {useAuth:()=>contextState};
   if(name==='@/lib/indian-phone')return load(path.resolve('src/lib/indian-phone.ts'));
+  if(name==='@/lib/form-feedback')return load(path.resolve('src/lib/form-feedback.ts'));
   if(name==='@/lib/auth-navigation')return load(path.resolve('src/lib/auth-navigation.ts'));
-  if(name==='@/lib/api-client')return {apiFetch,invalidateAuthProfile:()=>{},loadAuthProfile:async()=>{const response=await apiFetch('/api/auth/user');return {response,data:await response.clone().json()};}};if(name==='@/lib/navigation')return {useNavigate:()=>navigate,useSearchParams:()=>[new URLSearchParams(next?'next='+encodeURIComponent(next):'')]};
+  if(name==='@/lib/api-client')return {apiFetch,invalidateAuthProfile:()=>{},loadAuthProfile:async()=>{const response=await apiFetch('/api/auth/user');return {response,data:await response.clone().json()};}};if(name==='@/lib/navigation')return {useNavigate:()=>navigate,useSearchParams:()=>[new URLSearchParams({...next?{next}:{},...entryMode?{mode:entryMode}:{}})]};
   if(name==='lucide-react')return {Eye:()=>null,EyeOff:()=>null};if(name.endsWith('.module.css'))return new Proxy({},{get:(_,key)=>key==='__esModule'?false:String(key)});
   if(name.startsWith('./'))return load(path.resolve(path.dirname(file),name)+'.tsx');return require(name);
  };new Function('require','exports','window',code)(scoped,output,{location:{search:next?'?next='+encodeURIComponent(next):''},dispatchEvent:()=>{}});return output;};

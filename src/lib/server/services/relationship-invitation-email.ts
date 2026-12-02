@@ -1,3 +1,4 @@
+import {invitationReviewPath} from '@/lib/email-links';
 import {renderTransactionalEmail} from '@/lib/email-design';
 import 'server-only';
 import { createHash } from 'node:crypto';
@@ -44,7 +45,7 @@ function publicOrigin(): string | null {
 }
 
 /** Only a fixed variant and trusted deployment configuration enter this layout. */
-export function invitationEmailTemplate(kind: Kind, adminIntake=false, registered=false) {
+export function invitationEmailTemplate(kind: Kind, adminIntake=false, registered=false, details:{claimId?:string;recipientName?:string}={}) {
   const origin = publicOrigin();
   if (!origin) return null;
   const baseVariant=variants[kind];
@@ -53,10 +54,12 @@ export function invitationEmailTemplate(kind: Kind, adminIntake=false, registere
     registered?'Sign in with the verified account that received this invitation, then review and accept or reject the relationship.':'Create an account or sign in, verify the same email address that received this invitation, then review and accept or reject the relationship.',
     'No ownership or tenancy access is granted by this email. Tenant access requires both owner and tenant acceptance.'
   ]}:baseVariant;
-  const href = `${origin}/manage-property#pending-connections`, support = `${origin}/support`;
+  const path=invitationReviewPath(details.claimId,registered);
+  const subject=registered?(kind==='tenant'?'Action Required: Review Tenancy Invitation':'Action Required: Review Ownership Invitation'):(kind==='tenant'?"You're Invited to Join PropBank — Rental Invitation":"You're Invited to Join PropBank — Ownership Invitation");
+  const cta=registered?variant.cta:'Create Account & Review Invitation';
   const supportEmail = normalizeEmailAddress(process.env.SUPPORT_EMAIL || process.env.FROM_EMAIL || DEFAULT_EMAIL_SENDER);
   const ignore = 'If you do not recognize this invitation, please ignore it or report it to our support team.';
-  return {subject:variant.subject,...renderTransactionalEmail(variant.heading,variant.paragraphs.map(text=>`<p>${escape(text)}</p>`).join('')+`<p>Report an unsolicited invitation or contact support${supportEmail?`: ${escape(supportEmail)}`:''}.</p>`,variant.paragraphs.join('\n\n')+`\n\nReport an unsolicited invitation or contact support${supportEmail?`: ${supportEmail}`:''}.`,{label:variant.cta,path:'/manage-property#pending-connections'},{preheader:variant.paragraphs[0],nextStep:ignore+' This invitation does not verify an identity or authorize property access.'})};
+  return {subject,...renderTransactionalEmail(variant.heading,variant.paragraphs.map(text=>`<p>${escape(text)}</p>`).join('')+`<p>Report an unsolicited invitation or contact support${supportEmail?`: ${escape(supportEmail)}`:''}.</p>`,variant.paragraphs.join('\n\n')+`\n\nReport an unsolicited invitation or contact support${supportEmail?`: ${supportEmail}`:''}.`,{label:cta,path},{greeting:registered?details.recipientName:undefined,preheader:variant.paragraphs[0],nextStep:ignore+' This invitation does not verify an identity or authorize property access.'})};
 }
 
 /** Stage only explicit new-intake intents; callers never invoke this on discovery. */
@@ -72,13 +75,14 @@ export async function stageInvitationEmails(tx: Transaction, freshClaims: Record
     const actor = s(claim.invitationAuthorizedByUID || claim.createdByUID);
     if (kind === 'tenant' && !claim.adminIntake && (!claim.ownerUID || claim.authorizedByUID !== claim.ownerUID || actor !== claim.ownerUID)) continue;
     if (!actor) continue;
-    const content = invitationEmailTemplate(kind,claim.adminIntake===true,!!claim.candidateUID), idempotencyKey = `relationship-invitation-v1-${hash(`${kind}:${s(claim.id)}`)}`;
+    const recipientProfile=claim.candidateUID?(await tx.get(getDatabase().collection(COLLECTIONS.users).doc(s(claim.candidateUID)))).data():undefined;
+    const content = invitationEmailTemplate(kind,claim.adminIntake===true,!!claim.candidateUID,{claimId:s(claim.id),recipientName:typeof recipientProfile?.name==='string'?recipientProfile.name:undefined}), idempotencyKey = `relationship-invitation-v1-${hash(`${kind}:${s(claim.id)}`)}`;
     const event: TransactionalEmailEvent = {
       eventType: `relationship.${kind}_invitation`, eventId: s(claim.id),
       recipientRole: `reported_${kind}_invitation`, recipientEmail: email,
       propertyId: s(claim.propertyId), recordId: s(claim.id), invitationClaimId: s(claim.id),
       templateId: `relationship-${kind}-invitation`, templateVersion: 1, idempotencyKey,
-      subject: variants[kind].subject, html: content?.html || '', text: content?.text || '',
+      subject: content?.subject||variants[kind].subject, html: content?.html || '', text: content?.text || '',
     };
     const ref = getDatabase().collection(COLLECTIONS.emailDeliveries || 'email_deliveries').doc(emailDeliveryId(event));
     if ((await tx.get(ref)).exists) continue;

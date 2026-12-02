@@ -1,6 +1,7 @@
 "use client";
 import {formatDisplayDateTime} from '@/lib/date-format';
 
+import {useEmailTarget} from '@/hooks/useEmailTarget';
 import styles from './EnquiryInbox.module.css';
 import {useState} from 'react';
 import {useQuery,useInfiniteQuery} from '@tanstack/react-query';
@@ -16,7 +17,7 @@ interface Agent {uid:string;name:string;role?:string;isActive?:boolean}
 function EnquiryRow({enquiry,admin,agents,onSave}:{enquiry:ManagedEnquiry;admin:boolean;agents:Agent[];onSave:(body:Record<string,unknown>)=>Promise<void>}) {
  const [broker,setBroker]=useState(enquiry.brokerUID),[status,setStatus]=useState<EnquiryStatus>(enquiry.status),[notes,setNotes]=useState(''),[busy,setBusy]=useState(false);
  async function save(action:'assign'|'status') {setBusy(true);try{await onSave({action,expectedVersion:enquiry.version,notes,...(action==='assign'?{brokerUID:broker}:{status})});}finally{setBusy(false);}}
- return <Card className={styles.enquiry}><CardHeader className={styles.enquiryHeader}><CardTitle className={styles.enquiryTitle}>{enquiry.propertyTitle||enquiry.title||'Property enquiry'}</CardTitle></CardHeader><CardContent className={styles.enquiryBody}>
+ return <Card id={`enquiry-${enquiry.id}`} className={styles.enquiry}><CardHeader className={styles.enquiryHeader}><CardTitle className={styles.enquiryTitle}>{enquiry.propertyTitle||enquiry.title||'Property enquiry'}</CardTitle></CardHeader><CardContent className={styles.enquiryBody}>
   <p className={styles.address}>{enquiry.propertyAddress}</p>
   <p className={styles.customer}>Customer: {enquiry.userName} / {enquiry.userEmail} / {enquiry.userPhone}</p>
   <p className={styles.message}>{enquiry.message}</p>
@@ -39,11 +40,13 @@ export default function EnquiryInbox({admin=false,agents=[]}:{admin?:boolean;age
  const {user,loading}=useAuth(),[error,setError]=useState('');
  const query=useInfiniteQuery({queryKey:['enquiries',user?.uid,'paged-v1'],initialPageParam:'',queryFn:({pageParam})=>workflowRequest<{enquiries:ManagedEnquiry[];hasMore:boolean;nextCursor:string|null}>(`enquiries?cursor=${encodeURIComponent(pageParam)}`),getNextPageParam:page=>page.hasMore?page.nextCursor||undefined:undefined,enabled:!!user&&!loading,staleTime:60_000});
  const enquiries=[...new Map((query.data?.pages.flatMap(page=>page.enquiries)||[]).map(row=>[row.id,row])).values()];
+ const targetNotice=useEmailTarget('enquiry','enquiry-',enquiries.map(row=>row.id),!!query.data);
  async function save(enquiry:ManagedEnquiry,body:Record<string,unknown>){setError('');try{await workflowRequest(`enquiries/${enquiry.id}`,body,'PATCH');}catch(e){setError(e instanceof Error?e.message:'Could not update enquiry');}finally{await query.refetch();}}
- return <section className={styles.inbox} aria-label={admin?'Property enquiry inbox':'Assigned property enquiries'}>
+ return <section id="assigned-enquiries" className={styles.inbox} aria-label={admin?'Property enquiry inbox':'Assigned property enquiries'}>
   <h2 className={styles.heading}>{admin?'Property enquiry inbox':'Your assigned property enquiries'}</h2>
   <p className="text-sm">Notes and history are private to administrators and the currently assigned broker. Progress records do not schedule visits or finalize negotiations.</p>
   <Button variant="outline" onClick={()=>query.refetch()} disabled={query.isFetching}>Refresh enquiries</Button>
+  {targetNotice&&<p role="status">{targetNotice}</p>}
   {error&&<p role="alert" className="text-destructive">{error}</p>}
   {query.isLoading?<p role="status">Loading enquiries...</p>:query.error?<p role="alert">Could not load enquiries. Refresh to retry.</p>:!enquiries.length?<p>{query.hasNextPage?'No available enquiries on this page. Load more to continue.':'No enquiries in your permitted scope.'}</p>:enquiries.map(enquiry=><EnquiryRow key={`${enquiry.id}:${enquiry.version}`} enquiry={enquiry} admin={admin} agents={agents.filter(a=>a.role==='agent'&&a.isActive!==false)} onSave={body=>save(enquiry,body)}/>)}
   {query.hasNextPage&&<Button variant="outline" disabled={query.isFetching} onClick={()=>void query.fetchNextPage()}>{query.isFetchingNextPage?'Loading...':'Load more enquiries'}</Button>}

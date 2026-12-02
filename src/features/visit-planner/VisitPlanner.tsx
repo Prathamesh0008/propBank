@@ -1,4 +1,6 @@
 "use client";
+import {emailRecordTarget} from '@/lib/email-links';
+import {useEmailTarget} from '@/hooks/useEmailTarget';
 import {formatDisplayDate, formatDisplayTime} from '@/lib/date-format';
 
 
@@ -35,6 +37,9 @@ const VisitPlanner = () => {
   const [editingVisit,setEditingVisit]=useState<Visit|null>(null);
   const [changingVisit,setChangingVisit]=useState('');
   const [propertySearch,setPropertySearch]=useState('');
+  const seenEmailVisit=useRef('');
+  const emailTargetNotice=useEmailTarget('visit','visit-',visits.map(visit=>visit.id),!loading&&!loadError);
+  useEffect(()=>{if(loading)return;const target=emailRecordTarget(location.search,'visit'),visit=visits.find(row=>row.id===target);if(!visit||seenEmailVisit.current===target)return;seenEmailVisit.current=target;setActiveTab(visit.status==='cancelled'?'cancelled':visit.status==='completed'||visit.isCompleted?'visited':'active');},[visits,loading,location.search]);
   const propertyOptions=useQuery({
     queryKey:['publicProperties','home'],
     queryFn:()=>propertyService.getAllPropertiesWithSettings(),
@@ -246,7 +251,7 @@ const VisitPlanner = () => {
       <div className={styles.shell}>
         <div className={styles.workspace}>
           <div className={styles.results}>
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            <>{emailTargetNotice&&<p role="status">{emailTargetNotice}</p>}</><Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
               <TabsList className={styles.tabs}>
                 <TabsTrigger value="active" className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm">
                   <Clock className="h-3 w-3 sm:h-4 sm:w-4" />
@@ -303,7 +308,7 @@ const VisitPlanner = () => {
                         ? new Date(a.visitDate).getTime() - new Date(b.visitDate).getTime()
                         : new Date(b.visitDate).getTime() - new Date(a.visitDate).getTime()
                     ).map((visit) => (
-                      <Card key={visit.id} className={styles.visitRecord}>
+                      <Card id={`visit-${visit.id}`} key={visit.id} className={styles.visitRecord}>
                         <CardContent className={styles.recordContent}>
                           <div className={styles.recordIcon} aria-hidden="true">{visit.propertyId ? <Building2 /> : <Bell />}</div>
                           <div className={styles.recordInfo}>

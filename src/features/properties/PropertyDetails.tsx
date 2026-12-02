@@ -1,4 +1,5 @@
 "use client";
+import {hideDuplicateTenantRentSchedule} from '@/lib/property-details-presentation';
 import {propertyPricing, propertyAreaText, propertyOccupancy} from '@/lib/property-presentation';
 
 import {formatPropertyAddress} from "@/lib/property-address";
@@ -492,6 +493,13 @@ const PropertyDetails = () => {
   }
 
   const pricing=propertyPricing(property);
+  const activeTenants=(property.tenants||[]).filter(tenant=>tenant.isActive);
+  const hasPropertyAgreement=!!(property.securityDeposit||property.agreementPeriod||property.agreementStartDate||property.agreementEndDate||property.noticePeriod||property.rentSchedule?.length);
+  const unitDetails=[
+    {label:'Unit Number',value:property.unitNumber===null||property.unitNumber===undefined||property.unitNumber===''?'N/A':property.unitNumber},
+    {label:'Floor',value:property.floor===null||property.floor===undefined||property.floor===''?'N/A':property.floor},
+    ...(property.buildingName?.trim()&&property.buildingName.trim()!==property.title.trim()?[{label:'Building / Society Name',value:property.buildingName}]:[]),
+  ].filter(item=>item.value!==null&&item.value!==undefined&&String(item.value).trim()!=='');
 
   return (
     <div className={styles.page}>
@@ -565,16 +573,12 @@ const PropertyDetails = () => {
       <div className={styles.content}>
         <div className={styles.detailsGrid}>
           <div className={styles.mainColumn}>
-            <Card className={styles.sectionCard}>
+<section className={styles.consolidatedSection} aria-labelledby="property-overview-heading"><header className={styles.sectionHeading}><h2 id="property-overview-heading">Property Overview</h2></header><div className={styles.overviewGrid}><section className={`${styles.detailGroup} ${styles.wideGroup}`}>
               <CardHeader>
                 <CardTitle>Property Information</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <PropertyPurposeSummary property={property}/>
-                <div className="flex items-center gap-2">
-                  <MapPin className="h-5 w-5 text-muted-foreground" />
-                  <span>{formatPropertyAddress(property)}</span>
-                </div>
 
                 <div className="flex items-center gap-2">
                   <Home className="h-5 w-5 text-muted-foreground" />
@@ -601,34 +605,20 @@ const PropertyDetails = () => {
                   )
                 }
               </CardContent >
-            </Card >
-
-            <Card className={styles.sectionCard}>
-              <CardHeader><CardTitle>Property Gallery</CardTitle></CardHeader>
-              <CardContent><PropertyPhotoGallery key={property.id} title={property.title} cover={property.images?.[0]} internal={property.internalImages||[]}/></CardContent>
-            </Card>
-
-            {/* Unit Details */}
-            <Card className={styles.sectionCard}>
+            </section>
+{unitDetails.length>0&&<section className={styles.detailGroup}>
               <CardHeader>
                 <CardTitle>Unit Details</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {[
-                    { label: 'Unit Number', value: property.unitNumber || 'N/A' },
-                    { label: 'Floor', value: property.floor || 'N/A' },
-                    ...(property.buildingName?.trim()&&property.buildingName.trim()!==property.title.trim()?[{ label: 'Building / Society Name', value: property.buildingName }]:[]),
-                    { label: 'Location', value: formatPropertyAddress(property) || 'N/A', className: 'md:col-span-2' },
-                  ].map((item, idx) => (
+                  {unitDetails.map((item, idx) => (
                     <DetailItem key={idx} {...item} />
                   ))}
                 </div>
               </CardContent>
-            </Card>
-
-            {/* Area Details */}
-            <Card className={styles.sectionCard}>
+            </section>}
+<section className={styles.detailGroup}>
               <CardHeader>
                 <CardTitle>Area Details</CardTitle>
               </CardHeader>
@@ -650,74 +640,10 @@ const PropertyDetails = () => {
                   </div>
                 </div>
               </CardContent>
-            </Card>
-
-
-
-            {/* Agreement & Security Details */}
-            {
-              (property.securityDeposit || property.agreementPeriod || property.agreementStartDate || property.agreementEndDate || property.noticePeriod) && (
-                <Card className={styles.sectionCard}>
-                  <CardHeader>
-                    <CardTitle>Agreement & Security</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {[
-                        { label: 'Security Deposit', value: property.securityDeposit, isCurrency: true },
-                        { label: 'Agreement Period', value: property.agreementPeriod },
-                        { label: 'Agreement Start Date', value: property.agreementStartDate ? formatDisplayDate(property.agreementStartDate) : null },
-                        { label: 'Agreement End Date', value: property.agreementEndDate ? formatDisplayDate(property.agreementEndDate) : null },
-                        { label: 'Notice Period', value: property.noticePeriod },
-                        { label: 'Lock-in Period', value: property.lockInPeriod },
-                        { label: 'Payment Due Date', value: property.paymentDueDate ? `${property.paymentDueDate} of each month` : null },
-                        { label: 'Annual Escalation', value: property.escalationPercentage ? `${property.escalationPercentage}%` : null },
-                        { label: 'Escalation Amount', value: property.escalationAmount, isCurrency: true },
-                      ].map((item, idx) => (
-                        <DetailItem key={idx} {...item} />
-                      ))}
-                    </div>
-
-                    {property.rentSchedule && property.rentSchedule.length > 0 && (
-                      <div className="mt-6 border-t pt-4">
-                        <label className="text-sm font-medium mb-3 block">Monthly Rent Schedule</label>
-                        <div className="border rounded-md overflow-hidden">
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                              <thead>
-                                <tr className="bg-muted/50 text-left">
-                                  <th className="px-4 py-2 font-medium bg-muted/30">Year</th>
-                                  <th className="px-4 py-2 font-medium bg-muted/30">Months</th>
-                                  <th className="px-4 py-2 font-medium bg-muted/30">Amount</th>
-                                  <th className="px-4 py-2 font-medium bg-muted/30">From</th>
-                                  <th className="px-4 py-2 font-medium bg-muted/30">To</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {property.rentSchedule.map((item: any, idx: number) => (
-                                  <tr key={idx} className="border-t">
-                                    <td className="px-4 py-2">{item.year}</td>
-                                    <td className="px-4 py-2">{item.months || '11'}</td>
-                                    <td className="px-4 py-2">₹{Number(item.amount).toLocaleString()}</td>
-                                    <td className="px-4 py-2">{item.fromDate ? formatDisplayDate(item.fromDate) : 'N/A'}</td>
-                                    <td className="px-4 py-2">{item.toDate ? formatDisplayDate(item.toDate) : 'N/A'}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              )
-            }
-
-            {/* Unit Condition & Maintenance */}
-            {
+            </section>
+{
               (property.unitCondition || property.maintenanceToBePaidBy || property.rentalStatus || property.projectCondition || (property.possessionDate && !(property.listingType === 'rent' && property.rentalStatus === 'rented'))) && (
-                <Card className={styles.sectionCard}>
+                <section className={`${styles.detailGroup} ${styles.wideGroup}`}>
                   <CardHeader>
                     <CardTitle>Unit Condition & Maintenance</CardTitle>
                   </CardHeader>
@@ -725,6 +651,7 @@ const PropertyDetails = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {[
                         { label: 'Unit Condition', value: property.unitCondition, capitalize: true },
+                        { label: 'Furnishing Status', value: property.unitCondition, capitalize: true },
                         { label: 'Maintenance To Be Paid By', value: property.maintenanceToBePaidBy, capitalize: true },
                         { label: 'Rental Status', value: property.rentalStatus, capitalize: true },
                         { label: 'Project Condition', value: property.projectCondition },
@@ -734,14 +661,12 @@ const PropertyDetails = () => {
                       ))}
                     </div>
                   </CardContent>
-                </Card>
+                </section>
               )
             }
-
-            {/* Furnished Checklist */}
-            {
+{
               property.furnishedChecklist && property.furnishedChecklist.filter((item: any) => item.checked).length > 0 && (
-                <Card className={styles.sectionCard}>
+                <section className={`${styles.detailGroup} ${styles.wideGroup}`}>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <CheckCircle className="h-5 w-5 text-green-600" />
@@ -830,32 +755,90 @@ const PropertyDetails = () => {
                       </div>
                     </div>
                   </CardContent>
-                </Card>
+                </section>
               )
             }
-
-            {/* Comments */}
-            {
+{
               property.specificComments && (
-                <Card className={styles.sectionCard}>
+                <section className={`${styles.detailGroup} ${styles.wideGroup}`}>
                   <CardHeader>
                     <CardTitle>Additional Comments</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <p className="text-sm">{property.specificComments}</p>
                   </CardContent>
-                </Card>
+                </section>
+              )
+            }</div></section>
+<Card className={styles.sectionCard}>
+              <CardHeader><CardTitle>Property Gallery</CardTitle></CardHeader>
+              <CardContent><PropertyPhotoGallery key={property.id} title={property.title} cover={property.images?.[0]} internal={property.internalImages||[]}/></CardContent>
+            </Card>
+{(hasPropertyAgreement||activeTenants.length>0)&&<section className={styles.consolidatedSection} aria-labelledby="property-tenancy-heading"><header className={styles.sectionHeading}><h2 id="property-tenancy-heading">Tenancy &amp; Agreement</h2></header><div className={styles.sectionBody}>{
+              hasPropertyAgreement && (
+                <section className={`${styles.detailGroup} ${styles.wideGroup}`}>
+                  <CardHeader>
+                    <CardTitle>Agreement & Security</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {[
+                        { label: 'Security Deposit', value: property.securityDeposit, isCurrency: true },
+                        { label: 'Agreement Period', value: property.agreementPeriod },
+                        { label: 'Agreement Start Date', value: property.agreementStartDate ? formatDisplayDate(property.agreementStartDate) : null },
+                        { label: 'Agreement End Date', value: property.agreementEndDate ? formatDisplayDate(property.agreementEndDate) : null },
+                        { label: 'Notice Period', value: property.noticePeriod },
+                        { label: 'Lock-in Period', value: property.lockInPeriod },
+                        { label: 'Payment Due Date', value: property.paymentDueDate ? `${property.paymentDueDate} of each month` : null },
+                        { label: 'Annual Escalation', value: property.escalationPercentage ? `${property.escalationPercentage}%` : null },
+                        { label: 'Escalation Amount', value: property.escalationAmount, isCurrency: true },
+                      ].map((item, idx) => (
+                        <DetailItem key={idx} {...item} />
+                      ))}
+                    </div>
+
+                    {property.rentSchedule && property.rentSchedule.length > 0 && (
+                      <div id="property-rent-schedule" className="mt-6 border-t pt-4">
+                        <label className="text-sm font-medium mb-3 block">Monthly Rent Schedule (Property Agreement)</label>
+                        {(<div className="border rounded-md overflow-hidden">
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="bg-muted/50 text-left">
+                                  <th className="px-4 py-2 font-medium bg-muted/30">Year</th>
+                                  <th className="px-4 py-2 font-medium bg-muted/30">Months</th>
+                                  <th className="px-4 py-2 font-medium bg-muted/30">Amount</th>
+                                  <th className="px-4 py-2 font-medium bg-muted/30">From</th>
+                                  <th className="px-4 py-2 font-medium bg-muted/30">To</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {property.rentSchedule.map((item: any, idx: number) => (
+                                  <tr key={idx} className="border-t">
+                                    <td className="px-4 py-2">{item.year}</td>
+                                    <td className="px-4 py-2">{item.months || '11'}</td>
+                                    <td className="px-4 py-2">₹{Number(item.amount).toLocaleString()}</td>
+                                    <td className="px-4 py-2">{item.fromDate ? formatDisplayDate(item.fromDate) : 'N/A'}</td>
+                                    <td className="px-4 py-2">{item.toDate ? formatDisplayDate(item.toDate) : 'N/A'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>)}
+                      </div>
+                    )}
+                  </CardContent>
+                </section>
               )
             }
-
-            {/* Tenants Information - Moved below Additional Comments */}
-            {
-              property.tenants && property.tenants.length > 0 && (
-                <Card className={styles.sectionCard}>
+{
+              activeTenants.length > 0 && (
+                <section className={`${styles.detailGroup} ${styles.wideGroup}`}>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <Home className="h-5 w-5" />
-                      Current Tenants ({property.tenants.length})
+                      Current Tenants ({activeTenants.length})
                     </CardTitle>
                     <CardDescription>
                       Active tenants for this property
@@ -863,8 +846,8 @@ const PropertyDetails = () => {
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-6">
-                      {property.tenants.filter(tenant => tenant.isActive).map((tenant, index) => (
-                        <div key={tenant.id}>
+                      {activeTenants.map((tenant, index) => (
+                        <div key={tenant.id} id={`tenant-schedule-${index}`} className={styles.tenantGroup}>
                           {index > 0 && <div className="border-t pt-6 mt-6"></div>}
                           <div className="flex items-center justify-between mb-4">
                             <div>
@@ -896,12 +879,13 @@ const PropertyDetails = () => {
                           </div>
 
                           {/* Rent Schedule Display */}
-                          {tenant.rentSchedule && tenant.rentSchedule.length > 0 && (
+                          {hideDuplicateTenantRentSchedule(property,tenant)&&<p className="mt-4 text-sm"><a href="#property-rent-schedule" className={styles.scheduleReference}>Monthly Rent Schedule: shown above under Agreement &amp; Security for this tenancy.</a></p>}
+                          {tenant.rentSchedule && tenant.rentSchedule.length > 0 && !hideDuplicateTenantRentSchedule(property,tenant) && (
                             <div className="mt-4 border rounded-md overflow-hidden">
                               <div className="bg-muted px-4 py-2 text-sm font-medium border-b">
-                                Monthly Rent Schedule
+                                Monthly Rent Schedule (Tenant {index + 1})
                               </div>
-                              <div className="overflow-x-auto">
+                              {(<div className="overflow-x-auto">
                                 <table className="w-full text-sm">
                                   <thead>
                                     <tr className="bg-muted/50 text-left">
@@ -924,7 +908,7 @@ const PropertyDetails = () => {
                                     ))}
                                   </tbody>
                                 </table>
-                              </div>
+                              </div>)}
                             </div>
                           )}
 
@@ -938,19 +922,17 @@ const PropertyDetails = () => {
                       ))}
                     </div>
                   </CardContent>
-                </Card>
+                </section>
               )
-            }
-
-            {/* Service Request History Section */}
-            <Card id="service-history" className={`${styles.sectionCard} scroll-mt-24`}>
+            }</div></section>}
+<section className={styles.consolidatedSection} aria-labelledby="property-activity-heading"><header className={styles.sectionHeading}><h2 id="property-activity-heading">Property Activity</h2></header><div className={styles.activityBody}><section id="service-history" className={`${styles.detailGroup} scroll-mt-24`}>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <ClipboardList className="h-5 w-5" />
-                  Service Request History ({raisedRequests.length})
+                  Property Activity &amp; Admin Responses ({raisedRequests.length})
                 </CardTitle>
                 <CardDescription>
-                  All service requests for this property
+                  Recorded property notifications and administrator responses
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -1125,10 +1107,10 @@ const PropertyDetails = () => {
                   </div>
                 )}
               </CardContent>
-            </Card>
-            {(isOwner || isTenant || currentUserRole === "admin") && <><ReviewHistory propertyId={property.id}/><ServiceRequestHistory propertyId={property.id}/><InspectionReportList propertyId={property.id} /></>}
-            {user && <NegotiationPanel propertyId={property.id} canOffer={!isOwner && !isTenant && property.rentalStatus !== "rented" && !property.isSold}/>}
-      </div >
+            </section>
+{(isOwner || isTenant || currentUserRole === "admin") && <><ReviewHistory propertyId={property.id}/><ServiceRequestHistory propertyId={property.id}/><InspectionReportList propertyId={property.id} /></>}
+{user && <NegotiationPanel propertyId={property.id} canOffer={!isOwner && !isTenant && property.rentalStatus !== "rented" && !property.isSold}/>}</div></section>
+</div >
 
           <aside className={styles.sidebar} aria-label="Pricing and property contacts">
             {/* Pricing */}

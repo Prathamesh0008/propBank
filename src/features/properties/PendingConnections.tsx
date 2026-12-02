@@ -1,4 +1,5 @@
 "use client";
+import {emailConnectionTarget} from '@/lib/email-links';
 import {formatDisplayDate} from '@/lib/date-format';
 
 
@@ -51,6 +52,8 @@ export default function PendingConnections() {
     },
   });
   const data = query.data;
+  const [targetNotice,setTargetNotice]=useState(''),[targetHistory,setTargetHistory]=useState(false);
+  useEffect(()=>{if(!data||!data.emailVerified||query.isError)return;const target=emailConnectionTarget(window.location.search);if(!target)return;const matches=data.connections.filter(item=>item.id.startsWith(target));if(matches.length!==1){setTargetNotice('This invitation is unavailable, no longer pending, or is not associated with your verified account. No relationship has been changed.');return;}const item=matches[0];if(connectionPending(item.status))setReview(item.id);else {setTargetHistory(true);setTargetNotice('This invitation is '+CONNECTION_LABELS[item.status]+'. Opening this link does not change its status.');}const frame=requestAnimationFrame(()=>{const row=document.querySelector<HTMLElement>('[data-connection-target="'+target+'"]');if(row){row.scrollIntoView({block:'center',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});row.focus({preventScroll:true});}});return()=>cancelAnimationFrame(frame);},[data,query.isError]);
   useEffect(() => {
     const newlyLinked = (data?.connections || []).filter(item => item.status === 'linked' && !observedLinked.current.has(item.id));
     if (!newlyLinked.length) return;
@@ -61,7 +64,7 @@ export default function PendingConnections() {
   const history = (data?.connections || []).filter(item => ['rejected', 'expired'].includes(item.status));
   const disabled = busy || query.isFetching || query.isError;
 
-  if (data?.emailVerified && !query.isError && !pending.length && !history.length) return null;
+  if (data?.emailVerified && !query.isError && !pending.length && !history.length && !targetNotice) return null;
 
   async function refresh() {
     try{await discover();}catch(error){setFailure(error instanceof Error?error.message:'Pending connections could not be refreshed.');return;}
@@ -104,7 +107,7 @@ export default function PendingConnections() {
         const canRequest = !item.adminIntake && ownership && item.viewer === 'candidate' && data?.emailVerified && ['verification_required', 'pending_owner_authorization'].includes(item.status);
         const canAccept = !item.adminIntake && !ownership && item.viewer === 'candidate' && item.status === 'pending_tenant_acceptance';
         const canApprove = !item.adminIntake && item.viewer === 'owner' && item.status === 'pending_owner_authorization';
-        return <article key={item.id} className={styles.connectionRow}>
+        return <article key={item.id} data-connection-target={item.id.slice(0,16)} tabIndex={-1} className={styles.connectionRow}>
           <Icon className={styles.connectionIcon} size={21} strokeWidth={1.4} aria-hidden="true"/>
           <div className={styles.connectionBody}>
             <div className={styles.connectionTitle}><h3>{item.viewer === 'owner' ? item.propertyLabel || `Property ${item.propertyId}` : ownership ? 'Ownership verification' : 'Tenant connection request'}</h3><span className={styles.connectionStatus} data-state={item.status}>{!ownership && item.viewer === 'candidate' && item.status === 'pending_tenant_acceptance' ? 'Awaiting your confirmation' : CONNECTION_LABELS[item.status]}</span></div>
@@ -128,7 +131,8 @@ export default function PendingConnections() {
         </article>;
       })}
     </div>
-    {!!history.length && <details className={styles.connectionHistory}><summary>Rejected / Expired <span>{history.length}</span></summary>{history.map(item => <div key={item.id}><span>{item.relationship === 'owner' ? 'Ownership request' : 'Tenant connection request'} - {item.reference}</span><span>{CONNECTION_LABELS[item.status]}</span></div>)}</details>}
+    {!!history.length && <details className={styles.connectionHistory} open={targetHistory||undefined}><summary>Rejected / Expired <span>{history.length}</span></summary>{history.map(item => <div key={item.id} data-connection-target={item.id.slice(0,16)} tabIndex={-1}><span>{item.relationship === 'owner' ? 'Ownership request' : 'Tenant connection request'} - {item.reference}</span><span>{CONNECTION_LABELS[item.status]}</span></div>)}</details>}
+    {targetNotice&&<p className={styles.connectionFeedback} role="status">{targetNotice}</p>}
     {failure && <p className={styles.connectionError} role="alert">{failure}</p>}
     {feedback && <p className={styles.connectionFeedback} role="status">{feedback}</p>}
   </section>;

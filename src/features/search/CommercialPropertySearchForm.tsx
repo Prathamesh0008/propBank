@@ -1,4 +1,5 @@
 "use client";
+import { PROPERTY_STRUCTURES } from '@/lib/property-category';
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -41,11 +42,7 @@ const CommercialPropertySearchForm = ({ propertyType, onSubmit, onBack }: Commer
     },
   });
 
-  const configurations = [
-    { value: "office", label: "Office" },
-    { value: "shop", label: "Shop" },
-    { value: "showroom", label: "Showroom" },
-  ];
+  const configurations = PROPERTY_STRUCTURES.commercial.map(label => ({ value: label.toLowerCase(), label }));
 
   const purposes = [
     { value: "end-use", label: "End Use" },

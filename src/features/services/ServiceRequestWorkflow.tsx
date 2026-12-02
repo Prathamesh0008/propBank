@@ -1,4 +1,5 @@
 "use client";
+import {useEmailTarget} from '@/hooks/useEmailTarget';
 import {formatDisplayDateTime} from '@/lib/date-format';
 
 import styles from "./ServiceWorkspace.module.css";
@@ -20,6 +21,7 @@ export function ServiceRequestHistory({propertyId,admin=false}:{propertyId?:stri
   const {user}=useAuth();const [failure,setFailure]=useState(''),[busy,setBusy]=useState('');
   const query=useInfiniteQuery({queryKey:['service-requests',user?.uid,propertyId,admin],enabled:!!user&&(admin||!!propertyId),initialPageParam:'',staleTime:60000,refetchOnWindowFocus:false,queryFn:({pageParam})=>workflowRequest<{data:RequestRecord[];nextCursor?:string|null}>(`service-requests?${admin?'admin=true':`propertyId=${encodeURIComponent(propertyId!)}`}&pageSize=25${pageParam?'&cursor='+encodeURIComponent(pageParam):''}`),getNextPageParam:page=>page.nextCursor||undefined});
   const records=[...new Map((query.data?.pages.flatMap(page=>page.data)||[]).map(record=>[record.id,record])).values()];
+  const emailTargetNotice=useEmailTarget('request','service-request-',records.map(record=>record.id),!!query.data);
   async function update(event:React.FormEvent<HTMLFormElement>,id:string) {
     event.preventDefault();const element=event.currentTarget,form=new FormData(element);setBusy(id);setFailure('');
     try{
@@ -34,10 +36,10 @@ export function ServiceRequestHistory({propertyId,admin=false}:{propertyId?:stri
     }catch(error){setFailure(error instanceof Error?error.message:'Could not update request');}finally{setBusy('');}
   }
   async function archive(id:string,action:'archive'|'unarchive') {setBusy(id);setFailure('');try{await workflowRequest(`service-requests/${id}`,{action},'PUT');await query.refetch();}catch(error){setFailure(error instanceof Error?error.message:'Could not update archive state');}finally{setBusy('');}}
-  return <Card className={styles.history}><CardHeader><CardTitle>{admin?'Service requests and resolution':'Request history and admin responses'}</CardTitle></CardHeader><CardContent className="space-y-4">
+  return <Card className={styles.history}><CardHeader><CardTitle>{admin?'Service requests and resolution':'Request history and admin responses'}</CardTitle></CardHeader><CardContent className="space-y-4">{emailTargetNotice&&<p role="status">{emailTargetNotice}</p>}
     {query.isLoading&&<p role="status">Loading requests…</p>}{(query.error||failure)&&<p role="alert" className="text-destructive">{query.error?.message||failure}</p>}
     {!query.isLoading&&!query.error&&!records.length&&<p>{query.hasNextPage?'No requests on loaded pages. Load more to continue.':'No requests yet.'}</p>}
-    {records.map(request=><article key={request.id} className={`${styles.requestRow} space-y-3 break-words`}>
+    {records.map(request=><article id={`service-request-${request.id}`} key={request.id} className={`${styles.requestRow} space-y-3 break-words`}>
       <h3 className="font-semibold">{request.serviceName||'Service request'} · {request.propertyId}</h3><p>{request.message}</p><p>Status: {request.status.replaceAll('_',' ')}{request.isArchived?' · Archived':''}</p>
       {request.image&&<a href={request.image} target="_blank" rel="noopener noreferrer">Open request attachment</a>}
       {(request.resolutionReport||request.adminNotes)&&<p>Admin response: {request.resolutionReport} {request.adminNotes}</p>}

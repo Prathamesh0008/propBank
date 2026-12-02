@@ -24,3 +24,8 @@ test('same-user profile becomes incomplete only after authoritative validation f
 test('explicit admin login keeps the established admin fallback while a safe next still wins',async()=>{
  for(const [next,expected]of [['','/admin'],['/','/']]){const h=ui({existing:true,loginRole:'admin',next});await h.click('Continue with Google');assert.deepEqual(h.navigation,[expected]);}
 });
+
+test('invitation registration CTA opens registration and preserves authorized return target after signup',async()=>{
+ const next='/manage-property?connection='+ 'a'.repeat(16)+'#pending-connections',h=ui({entryMode:'register',next});
+ assert.match(h.html(),/Create your account/);h.change(h.input('text'),'Asha Desai');h.change(h.input('email'),'asha@test.invalid');h.change(h.input('password'),'isolated-password');h.change(h.input('tel'),'9123456789');await h.submit();assert.deepEqual(h.navigation,[next]);
+});

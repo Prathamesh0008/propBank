@@ -714,9 +714,9 @@ return true;
       case "residential":
         return structureUsesPlotArea(selectedStructure) ? "Plot number" : "Flat / House number";
       case "commercial":
-        return structureUsesPlotArea(selectedStructure) ? "Plot number" : "Office / Shop / Showroom number";
+        return structureUsesPlotArea(selectedStructure) ? "Plot number" : "Office / Shop number";
       case "industrial":
-        return structureUsesPlotArea(selectedStructure) ? "Plot number" : "Warehouse / Factory / Shed number";
+        return structureUsesPlotArea(selectedStructure) ? "Plot number" : "Unit number";
       default:
         return "Unit No.";
     }

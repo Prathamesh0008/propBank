@@ -12,6 +12,7 @@ export const emailPreviewCatalog=[
   ['tenant-replace','Tenant replacement recorded','owner,tenant,former_tenant'],
   ['tenant-remove','Tenant relationship ended','owner,former_tenant'],
   ['tenant-removed','Tenant relationship ended','owner,former_tenant'],
+  ['relationship-confirmed','Property relationship confirmed','owner,tenant'],
   ['tenant-linked','Tenancy confirmed','owner,tenant'],
   ['rental-terms-updated','Rental terms updated','owner,tenant'],
   ['agreement-activity','Agreement activity updated','owner,tenant'],

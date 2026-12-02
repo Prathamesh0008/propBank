@@ -1,3 +1,4 @@
+import {transactionalAction} from '@/lib/email-links';
 import {adminInvitationEligible} from '@/lib/admin-property-intake';
 import {renderTransactionalEmail,type EmailContext} from '@/lib/email-design';
 import 'server-only';
@@ -36,10 +37,14 @@ const diagnosticCode=(error:unknown)=>typeof error==='object'&&error!==null&&'co
 export function brandedEmail(title:string,bodyHtml:string,bodyText:string,action?:{label:string;path:string},context?:EmailContext) {
   return renderTransactionalEmail(title,bodyHtml,bodyText,action,context);
 }
-function userEventContent(event:UserEvent,role:string,name?:string){
-  const admin=role==='admin',action=admin&&event.action&&!event.action.path.startsWith('/admin')?{label:'Review in Admin Portal',path:event.propertyId?`/admin?tab=properties&propertyId=${encodeURIComponent(event.propertyId)}`:'/admin?tab=notifications'}:event.action;
+async function userEventContent(event:UserEvent,role:string,name?:string,uid?:string){
+  const admin=role==='admin',action=transactionalAction(event.eventType,role,event.propertyId,event.recordId,event.action);
+  let greeting='';if(uid){try{const profile=(await getDatabase().collection(COLLECTIONS.users).doc(uid).get()).data();if(profile?.isActive!==false&&typeof profile?.name==='string')greeting=profile.name;}catch{/* A missing name must not change delivery eligibility. */}}
   const accountAdmin=admin&&/^user\.(profile|mobile)/.test(event.eventType),bodyText=accountAdmin?'A customer account profile was updated. Review the authorized account activity. Passwords and private profile values are not included in this notice.':event.bodyText,bodyHtml=accountAdmin?'<p>A customer account profile was updated. Review the authorized account activity.</p>':event.bodyHtml;
-  return brandedEmail(event.title||event.subject,bodyHtml,bodyText,action,{...event.emailContext,audience:role,...(admin?{greeting:'PropBank team'}:name?{greeting:name}:{}),nextStep:event.emailContext?.nextStep||(admin?'Review the recorded activity and take any required action in the Admin Portal.':'Open PropBank to review the latest details. Contact support if you do not recognize this activity.')});
+  const propertyName=event.emailContext?.rows?.find(row=>row.label==='Property'&&(!row.roles||row.roles.includes(role)))?.value;
+  const base=event.eventType==='relationship.tenant_linked'?'Tenancy Confirmed':event.eventType==='relationship.admin_linked'?(role==='tenant'?'Tenancy Confirmed':'Property Relationship Confirmed'):event.subject;
+  const subject=(base+(typeof propertyName==='string'&&propertyName.trim()&&!base.includes(propertyName)?' — '+propertyName:'')).replace(/[\r\n]/g,' ').slice(0,240);
+  return {subject,...brandedEmail(event.title||base,bodyHtml,bodyText,action,{...event.emailContext,audience:role,greeting,nextStep:event.emailContext?.nextStep||(admin?'Review the recorded activity and take any required action in the Admin Portal.':'Open PropBank to review the latest details. Contact support if you do not recognize this activity.')})};
 }
 
 async function resolveRecipient(event:TransactionalEmailEvent) {
@@ -154,7 +159,7 @@ export async function persistUserEvent(event:UserEvent) {
 export async function processUserEvent(event:UserEvent) {
   const recipients:Array<{uid?:string;role:string;email?:string;name?:string}>=event.recipients||event.recipientUIDs?.map(uid=>({uid,role:'user'}))||[];
   const outcomes:Array<{role:string;status:string}>=[];
-  for(const recipient of recipients)outcomes.push({role:recipient.role,status:await processTransactionalEmail({eventType:event.eventType,eventId:event.eventId,recipientUID:recipient.uid,recipientRole:recipient.role,recipientEmail:event.propertyActivity&&recipient.role==='admin'?process.env.ADMIN_EMAIL:recipient.email,propertyId:event.propertyId,recordId:event.recordId,templateId:event.templateId,templateVersion:1,subject:event.subject,...userEventContent(event,recipient.role,recipient.name)})});
+  for(const recipient of recipients)outcomes.push({role:recipient.role,status:await processTransactionalEmail({eventType:event.eventType,eventId:event.eventId,recipientUID:recipient.uid,recipientRole:recipient.role,recipientEmail:event.propertyActivity&&recipient.role==='admin'?process.env.ADMIN_EMAIL:recipient.email,propertyId:event.propertyId,recordId:event.recordId,templateId:event.templateId,templateVersion:1,subject:event.subject,...await userEventContent(event,recipient.role,recipient.name,recipient.uid)})});
   return outcomes;
 }
 export function queueUserEvent(event:UserEvent){after(async()=>{try{await persistUserEvent(event);}catch{console.error('Transactional email event persistence failed',{eventType:event.eventType});}});}
@@ -248,7 +253,7 @@ export async function stageUserEvent(tx:Transaction,event:UserEvent){
  if(recipients.length>60)throw new ApiError(400,'Notification recipient limit exceeded');
  const stored=JSON.parse(JSON.stringify(event)),mail:TransactionalEmailEvent[]=[],addresses=new Set<string>();
  // Resolve recipients before writes; provider calls are strictly post-commit.
- for(const recipient of recipients){const e:TransactionalEmailEvent={...(event.propertyActivity?{propertyActivity:true,...(recipient.role==='admin'?{idempotencyKey:`property-activity-admin:${event.eventType}:${event.eventId}`}:{})}:{}),eventType:event.eventType,eventId:event.eventId,recipientUID:recipient.uid,recipientRole:recipient.role,recipientEmail:'email' in recipient?recipient.email:undefined,propertyId:event.propertyId,recordId:event.recordId,templateId:event.templateId,templateVersion:1,subject:event.subject,...userEventContent(event,recipient.role,recipient.name)};const address=await resolveRecipient(e);if(address&&!addresses.has(address)||event.propertyActivity&&recipient.role==='admin'&&!address){if(address)addresses.add(address);e.recipientEmail=address;const existingMail=await tx.get(deliveries().doc(emailDeliveryId(e)));if(!existingMail.exists&&!mail.some(m=>emailDeliveryId(m)===emailDeliveryId(e)))mail.push(e);}}
+ for(const recipient of recipients){const e:TransactionalEmailEvent={...(event.propertyActivity?{propertyActivity:true,...(recipient.role==='admin'?{idempotencyKey:`property-activity-admin:${event.eventType}:${event.eventId}`}:{})}:{}),eventType:event.eventType,eventId:event.eventId,recipientUID:recipient.uid,recipientRole:recipient.role,recipientEmail:'email' in recipient?recipient.email:undefined,propertyId:event.propertyId,recordId:event.recordId,templateId:event.templateId,templateVersion:1,subject:event.subject,...await userEventContent(event,recipient.role,recipient.name,recipient.uid)};const address=await resolveRecipient(e);if(address&&!addresses.has(address)||event.propertyActivity&&recipient.role==='admin'&&!address){if(address)addresses.add(address);e.recipientEmail=address;const existingMail=await tx.get(deliveries().doc(emailDeliveryId(e)));if(!existingMail.exists&&!mail.some(m=>emailDeliveryId(m)===emailDeliveryId(e)))mail.push(e);}}
  return {id,deliveryIds:mail.map(emailDeliveryId),write:()=>{if(!existing.exists)tx.create(ref,{id,kind:'notification_intent',eventType:'notification.intent',sourceEventType:event.eventType,event:stored,status:'pending',retryCount:0,recoveryAt:now,createdAt:now,updatedAt:now});writeEmailOutbox(tx,mail);}};
 }
 export function dispatchNotificationIntents(ids:string[]){try{after(async()=>{for(const id of ids)try{await recoverNotification(id);}catch{console.error('Notification recovery deferred');}});}catch{/* Durable intent remains pending. */}}
@@ -262,7 +267,7 @@ export async function recoverNotification(id:string,sendChildren=true){
  try{
   const event=value.event as UserEvent,recipients:Array<{uid?:string;role:string;email?:string;name?:string}>=event.recipients||event.recipientUIDs?.map(uid=>({uid,role:'user'}))||[],ids:string[]=[];
   const addresses=new Set<string>();
-  for(const recipient of recipients){const mail:TransactionalEmailEvent={...(event.propertyActivity?{propertyActivity:true,...(recipient.role==='admin'?{idempotencyKey:`property-activity-admin:${event.eventType}:${event.eventId}`}:{})}:{}),eventType:event.eventType,eventId:event.eventId,recipientUID:recipient.uid,recipientRole:recipient.role,recipientEmail:event.propertyActivity&&recipient.role==='admin'?process.env.ADMIN_EMAIL:recipient.email,propertyId:event.propertyId,recordId:event.recordId,templateId:event.templateId,templateVersion:1,subject:event.subject,...userEventContent(event,recipient.role,recipient.name)};const address=await resolveRecipient(mail);if(address&&!addresses.has(address)){addresses.add(address);const result=await enqueueTransactionalEmail(mail);if(result.id)ids.push(result.id);}}
+  for(const recipient of recipients){const mail:TransactionalEmailEvent={...(event.propertyActivity?{propertyActivity:true,...(recipient.role==='admin'?{idempotencyKey:`property-activity-admin:${event.eventType}:${event.eventId}`}:{})}:{}),eventType:event.eventType,eventId:event.eventId,recipientUID:recipient.uid,recipientRole:recipient.role,recipientEmail:event.propertyActivity&&recipient.role==='admin'?process.env.ADMIN_EMAIL:recipient.email,propertyId:event.propertyId,recordId:event.recordId,templateId:event.templateId,templateVersion:1,subject:event.subject,...await userEventContent(event,recipient.role,recipient.name,recipient.uid)};const address=await resolveRecipient(mail);if(address&&!addresses.has(address)){addresses.add(address);const result=await enqueueTransactionalEmail(mail);if(result.id)ids.push(result.id);}}
   // Admin previews contain policy text only; participant templates remain private.
   if(!event.propertyActivity&&/^(rent\.payment|maintenance\.|visit\.|negotiation\.|owner_verification\.|user\.(mobile|profile)|agent\.)/.test(event.eventType)){
    const noticeId=event.eventType.startsWith('visit.')?idFor(`admin-activity:${event.eventType}:${event.eventId.replace(/:(requester|admin|owner)$/,'')}`):id;

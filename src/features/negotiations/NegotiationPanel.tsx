@@ -1,4 +1,5 @@
 "use client";
+import {useEmailTarget} from '@/hooks/useEmailTarget';
 import {formatDisplayDateTime} from '@/lib/date-format';
 
 import { useState } from 'react';
@@ -41,7 +42,8 @@ export default function NegotiationPanel({propertyId,canOffer=false,admin=false}
     finally{setBusy(false);}
   }
   if(!user)return null;
-  return <Card className="my-6"><CardHeader><CardTitle>Offers and negotiations</CardTitle></CardHeader><CardContent className="space-y-5">
+  const emailTargetNotice=useEmailTarget('offer','offer-',(data?.negotiations||[]).map(offer=>offer.id),!isLoading&&!error);
+  return <Card className="my-6"><CardHeader><CardTitle>Offers and negotiations</CardTitle></CardHeader><CardContent className="space-y-5">{emailTargetNotice&&<p role="status">{emailTargetNotice}</p>}
     {canOffer&&propertyId&&<form onSubmit={event=>{event.preventDefault();void mutate();}} className="flex flex-wrap gap-2">
       <div className="max-w-xs"><Input type="number" min="0.01" step="0.01" required aria-label="Your offer in rupees" placeholder="Your offer in rupees" value={offer} onChange={event=>setOffer(event.target.value)} /><AmountInWords amount={offer}/></div>
       <Button disabled={busy} type="submit">Submit offer</Button>
@@ -55,7 +57,7 @@ export default function NegotiationPanel({propertyId,canOffer=false,admin=false}
       const owner=n.ownerUID===user.uid,customer=n.customerUID===user.uid;
       const broker=admin||n.brokerUID===user.uid;
       const pending=['offered','proposed','countered'].includes(n.status);
-      return <div key={n.id} className="rounded-lg border p-4 space-y-3">
+      return <div id={`offer-${n.id}`} key={n.id} className="rounded-lg border p-4 space-y-3">
         <div className="flex flex-wrap justify-between gap-2"><h3 className="font-semibold">{n.propertyTitle}</h3><span className="text-sm capitalize">{n.status.replaceAll('_',' ')}</span></div>
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <div><dt>Original asking price</dt><dd>{money(n.originalAskingPrice)}</dd></div>

@@ -1,3 +1,4 @@
+import {confirmedTenancyEmailContext} from '@/lib/email-design';
 import 'server-only';
 import type {Transaction,DocumentReference} from 'firebase-admin/firestore';
 import type {AuthenticatedUser} from '../auth';
@@ -40,7 +41,7 @@ export async function applyAdminIntakeDecision(tx:Transaction,user:Authenticated
   const ownerProfile=claim.relationship==='owner'&&action!=='reject'?(await tx.get(db.collection(COLLECTIONS.users).doc(user.uid))).data():undefined;
   const canLink=action!=='reject'&&!!targetUID&&(claim.relationship==='owner'||ownerAccepted);
   const lifecycle=await stageAdminLifecycle(tx,[{property,propertyId:claim.propertyId,actorUID:user.uid,eventId:`admin-intake:${claim.id}:${version}`,type:canLink?'tenant_confirmed':'property_updated',title:action==='reject'?'Property invitation rejected':'Property invitation accepted',message:`The ${claim.relationship} invitation was ${action==='reject'?'rejected':'accepted'}.`}]);
-  const participant=outcome==='linked'?await stageUserEvent(tx,{eventType:'relationship.admin_linked',eventId:claim.id+':'+version,actorUID:user.uid,recipients:[{uid:claim.relationship==='owner'?user.uid:property.ownerUID,role:'owner'},...(canLink?[{uid:targetUID,role:'tenant'}]:[])],propertyId:claim.propertyId,recordId:claim.tenantId||claim.propertyId,templateId:'relationship-confirmed',subject:'Property relationship confirmed',title:'Property relationship confirmed',bodyHtml:'<p>Your property relationship has been confirmed.</p>',bodyText:'Your property relationship has been confirmed.',action:{label:'View property',path:'/manage-property/'+claim.propertyId}}):null;
+  const participant=outcome==='linked'?await stageUserEvent(tx,{emailContext:confirmedTenancyEmailContext({...property,id:claim.propertyId},canLink?tenant:undefined,{status:canLink?'Tenancy confirmed':'Ownership confirmed'}),eventType:'relationship.admin_linked',eventId:claim.id+':'+version,actorUID:user.uid,recipients:[{uid:claim.relationship==='owner'?user.uid:property.ownerUID,role:'owner'},...(canLink?[{uid:targetUID,role:'tenant'}]:[])],propertyId:claim.propertyId,recordId:claim.tenantId||claim.propertyId,templateId:'relationship-confirmed',subject:'Property relationship confirmed',title:'Property relationship confirmed',bodyHtml:'<p>Your property relationship has been confirmed.</p>',bodyText:'Your property relationship has been confirmed.',action:{label:'View property',path:'/manage-property/'+claim.propertyId}}):null;
   const patch:Data={updatedAt:now,relationshipHistory:[...history,{action:action==='reject'?'invitation_rejected':'invitation_accepted',relationship:claim.relationship,claimId:claim.id,actorUID:user.uid,at:now}]};
   if(action==='reject'){
     patch.relationshipNeedsAttention=true;

@@ -7,14 +7,14 @@ export function propertyCategory(value: unknown): PropertyCategory | null {
 }
 export const PROPERTY_STRUCTURES: Record<PropertyCategory, readonly string[]> = {
   residential: ['Flat', 'Bungalow'],
-  commercial: ['Office', 'Shop', 'Showroom', 'Commercial Plot'],
-  industrial: ['Unit', 'RCC Shed', 'Land'],
+  commercial: ['Office', 'Shop'],
+  industrial: ['Unit', 'RCC', 'Shed', 'Land'],
 };
 // Existing records keep their original structure values. Creation accepts both
 // vocabularies, while the new forms present only the clearer canonical terms.
 export const LEGACY_PROPERTY_STRUCTURES: Record<PropertyCategory, readonly string[]> = {
   residential: ['Apartment', 'Independent House', 'Villa', 'Residential Plot', 'Flat', 'Bungalow'],
-  commercial: ['Office', 'Shop'],
+  commercial: ['Office', 'Shop', 'Showroom', 'Commercial Plot'],
   industrial: ['Unit', 'RCC Shed', 'Land'],
 };
 export const PROPERTY_CONFIGURATIONS = ['1 BHK','2 BHK','3 BHK','4 BHK','5+ BHK'] as const;

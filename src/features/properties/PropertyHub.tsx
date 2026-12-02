@@ -1,4 +1,5 @@
 "use client";
+import {useEmailTarget} from '@/hooks/useEmailTarget';
 import {formatPropertyAddress} from '@/lib/property-address';
 import {formatDisplayDate, formatDisplayMonth, formatDisplayDateTime} from '@/lib/date-format';
 
@@ -85,6 +86,7 @@ function CompactActions({
 }
 export function ProductDashboard({ admin = false }: { admin?: boolean }) {
   const [cursor,setCursor]=useState(''),[pages,setPages]=useState<string[]>([]);const query = useProductHub(undefined,undefined,cursor);
+  useEmailTarget('','',['assigned-offers'],!!query.data);
   const pending = !admin ? <PendingConnections /> : null;
   if (query.isLoading)
     return (
@@ -250,6 +252,7 @@ export default function PropertyHub() {
     { user } = useAuth();
   const [billingMonth,setBillingMonth]=useState("");
   const query = useProductHub(propertyId,billingMonth||undefined);
+  useEmailTarget('','',['overview','relationships','rent','agreement','documents','maintenance','inspection','reports','visits','negotiation','activity'],!!query.data);
   const [failure, setFailure] = useState(""),
     [feedback, setFeedback] = useState(""),
     [busy, setBusy] = useState(false),
