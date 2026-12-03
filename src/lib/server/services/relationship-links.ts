@@ -1,3 +1,4 @@
+import {relationshipReviewDetails,relationshipPropertyIdentified} from '@/lib/relationship-review';
 import {adminInvitationEligible} from '@/lib/admin-property-intake';
 import {applyAdminIntakeDecision} from './admin-intake-relationships';
 import {confirmedTenancyEmailContext} from '@/lib/email-design';
@@ -46,6 +47,21 @@ export function connectionAccountMatches(claim: RecordData, account: {disabled?:
 const entries = (value: unknown): RecordData[] => Array.isArray(value) ? value.filter(isRecord) : [];
 const terminal = (claim: RecordData) => ['linked', 'rejected', 'expired'].includes(currentConnectionState(claim));
 
+async function readInvitationTenant(claim:RecordData,tx?:Transaction):Promise<RecordData|undefined>{
+ if(!claim.tenantId)return undefined;
+ const ref=getDatabase().collection(COLLECTIONS.tenants).doc(s(claim.tenantId)),snapshot=tx?await tx.get(ref):await ref.get();
+ return snapshot.exists?{...snapshot.data(),id:snapshot.id}:undefined;
+}
+/** Bounded invitation preview permission, never general property membership. */
+function canPreviewCandidate(claim:RecordData,property:RecordData,tenant?:RecordData){
+ if(terminal(claim)||!eligible(claim,property,tenant))return false;
+ if(claim.relationship==='owner')return claim.adminIntake===true;
+ if(!tenant||tenant.id!==claim.tenantId||tenant.propertyId!==claim.propertyId||tenant.ownerUID!==property.ownerUID)return false;
+ const embedded=entries(property.tenants).filter(row=>row.id===claim.tenantId);
+ if(embedded.length!==1||embedded[0].isActive!==true||embedded[0].userUID||embedded[0].linkConfirmationRequired!==true)return false;
+ const contact=claim.recipientEmailNormalized?normalizeEmailAddress(embedded[0].email)===claim.recipientEmailNormalized:indianMobile(embedded[0].phone)===claim.contactE164;
+ return contact&&(claim.adminIntake===true||claim.authorizedByUID===property.ownerUID&&(claim.createdByUID===property.ownerUID||claim.invitationAuthorizedByUID===property.ownerUID));
+}
 function statePatch(claim: RecordData) {
   const status = currentConnectionState(claim), now = new Date();
   return {status, version: Number(claim.version || 0) + 1, updatedAt: now,
@@ -249,8 +265,17 @@ export async function listRelationshipLinks(request: Request) {
     if (seen.has(doc.id)) continue;
     const claim = await refreshState(doc.ref, user, identity, false, doc.data());
     if (!claim || claim.candidateUID !== user.uid || !matches(claim, identity) || claim.createdByUID === user.uid&&!claim.adminIntake) continue;
-    const property=claim.adminIntake?(await getDatabase().collection(COLLECTIONS.properties).doc(s(claim.propertyId)).get()).data():undefined;
-    const row = {...safeClaim(doc.id, claim), viewer: 'candidate' as const,...(property?{review:{tenancyRevision:Number(property.tenancyRevision||0),rentTermsVersion:Number(property.rentTermsVersion||0),category:property.propertyType,rentalStatus:property.rentalStatus,monthlyRent:property.monthlyRent||'',securityDeposit:property.securityDeposit||'',paymentDueDate:property.paymentDueDate||'',agreementStartDate:property.agreementStartDate||'',agreementEndDate:property.agreementEndDate||''}}:{})};
+    const property=!terminal(claim)&&(claim.adminIntake||claim.relationship==='tenant')?(await getDatabase().collection(COLLECTIONS.properties).doc(s(claim.propertyId)).get()).data():undefined;
+    let tenant=property?await readInvitationTenant(claim):undefined;
+    const preview=!!property&&!!identity.email&&canPreviewCandidate(claim,property,tenant);
+    if(preview&&claim.relationship==='owner'){
+      const active=entries(property!.tenants).filter(row=>row.isActive===true);
+      const snapshot=active.length===1&&active[0].id?await getDatabase().collection(COLLECTIONS.tenants).doc(s(active[0].id)).get():undefined;
+      const only:RecordData|undefined=snapshot?.exists?{...snapshot.data(),id:snapshot.id}:undefined;
+      tenant=only?.isActive===true&&only.id===active[0]?.id&&only.propertyId===claim.propertyId&&only.ownerUID===property!.ownerUID?only:undefined;
+    }
+    const review=preview?relationshipReviewDetails({...property!,id:claim.propertyId},tenant):undefined;
+    const row = {...safeClaim(doc.id, claim), viewer:'candidate' as const,acceptanceReady:preview&&relationshipPropertyIdentified(property!),...(review?{review,propertyLabel:[review.propertyName,review.unitNumber].filter(Boolean).join(' / ')}:{}),reviewNotice:preview&&!relationshipPropertyIdentified(property!)?'Property identification is incomplete. Ask the owner or support to correct it before accepting.':preview?'Only recorded terms are shown. Confirm any missing terms through a contact method you trust before accepting.':claim.relationship==='owner'&&!claim.adminIntake?'Property details remain private until documentary ownership evidence is independently verified. Request ownership verification or contact support; no ownership acceptance is available here.':'Property identification is unavailable or invitation authorization needs review. Do not accept; ask the owner or support to verify this request.'};
     seen.add(doc.id); claims.push(row); connections.push(row);
   }
   for (const doc of invitationPages.flatMap(page => page.docs)) {
@@ -264,6 +289,7 @@ export async function listRelationshipLinks(request: Request) {
     // name or contact is disclosed while this connection awaits approval.
     const row = {...safeClaim(doc.id, claim), propertyId: claim.propertyId,
       propertyLabel: [s(property.title), s(property.unitNumber)].filter(Boolean).join(' / '), viewer: 'owner' as const,
+      review:relationshipReviewDetails({...property,id:claim.propertyId},await readInvitationTenant(claim)),acceptanceReady:relationshipPropertyIdentified(property),
       canAuthorizeInvitation: !terminal(claim) && (claim.authorizedByUID !== user.uid || (claim.invitationAuthorizedByUID || claim.createdByUID) !== user.uid)};
     seen.add(doc.id); connections.push(row);
     if (state === 'pending_owner_authorization') approvals.push(row);
@@ -313,11 +339,16 @@ export async function actOnRelationshipLink(request: Request) {
     if (state === 'rejected') throw new ApiError(409, 'This relationship request was rejected');
     if (body.expectedVersion !== undefined && body.expectedVersion !== Number(claim.version || 0)) throw new ApiError(409, 'Connection changed; refresh and review it again');
     const version = Number(claim.version || 0) + 1;
+    if(claim.adminIntake===true&&action==='accept_admin_invitation'){
+      const nominated=await readInvitationTenant(claim,tx);
+      if(!identity.email||!canPreviewCandidate(claim,property,nominated)||!relationshipPropertyIdentified(property))throw new ApiError(409,'Property identification or invitation verification is incomplete. Contact support before accepting.');
+    }
     if(claim.adminIntake===true){if(action==='accept_admin_invitation'&&(!Number.isInteger(body.expectedTenancyRevision)||!Number.isInteger(body.expectedRentTermsVersion)||body.expectedTenancyRevision!==Number(property.tenancyRevision||0)||body.expectedRentTermsVersion!==Number(property.rentTermsVersion||0)))throw new ApiError(409,'Property rental terms changed; refresh and review before accepting');if(claim.confirmedByUID&&action==='accept_admin_invitation'){outcome=state;return;}const result=await applyAdminIntakeDecision(tx,user,ref,claim,property,action);outcome=result.status;invitationEvents.push(...result.events);intentIds.push(...result.intentIds);return;}
     if (action === 'reject') {tx.update(ref, {status: 'rejected', version, rejectedByUID: user.uid, rejectedAt: new Date(), updatedAt: new Date()}); return;}
     const tenantRef = claim.tenantId ? getDatabase().collection(COLLECTIONS.tenants).doc(s(claim.tenantId)) : null;
-    const tenant = tenantRef ? (await tx.get(tenantRef)).data() : undefined;
+    const tenant = tenantRef ? await readInvitationTenant(claim,tx) : undefined;
     if (!eligible(claim, property, tenant) || (!asOwner && claim.createdByUID === user.uid) || claim.ownerUID === claim.candidateUID) throw new ApiError(409, 'Relationship changed; contact support');
+    if(['confirm_tenancy','approve_tenancy'].includes(action)&&(!relationshipPropertyIdentified(property)||!asOwner&&!canPreviewCandidate(claim,property,tenant)))throw new ApiError(409,'Property identification or invitation verification is incomplete. Contact support before accepting.');
     if (action === 'authorize_tenancy_invitation') {
       const email = normalizeEmailAddress(tenant?.email);
       if (!email || !tenant || tenant.propertyId !== claim.propertyId || tenant.ownerUID !== user.uid) throw new ApiError(409, 'A valid current tenant email is required');

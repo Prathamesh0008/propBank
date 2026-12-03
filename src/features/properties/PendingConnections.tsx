@@ -5,17 +5,17 @@ import {formatDisplayDate} from '@/lib/date-format';
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Check, CheckCircle2, ChevronDown, Clock3, KeyRound, RefreshCw, ShieldCheck, MailCheck, X } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, Clock3, RefreshCw, ShieldCheck, MailCheck, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { apiFetch } from '@/lib/api-client';
 import { Link } from '@/lib/navigation';
 import { CONNECTION_LABELS, connectionPending, type ConnectionState } from '@/lib/relationship-link-state';
-import styles from './PropertyHub.module.css';
+import styles from './PendingConnections.module.css';
 
 type Connection = {
   id: string; reference: string; relationship: 'owner' | 'tenant'; status: ConnectionState;
   viewer: 'owner' | 'candidate'; version: number; expiresAt?: string;
-  propertyId?: string; propertyLabel?: string; canAuthorizeInvitation?: boolean;adminIntake?:boolean;accepted?:boolean;review?:Record<string,string|number>;
+  acceptanceReady?:boolean;reviewNotice?:string;propertyId?: string; propertyLabel?: string; canAuthorizeInvitation?: boolean;adminIntake?:boolean;accepted?:boolean;review?:Record<string,string|number>;
 };
 type ConnectionsResponse = {connections: Connection[]; emailVerified: boolean; phoneVerified?: boolean; truncated: boolean};
 
@@ -33,8 +33,9 @@ export default function PendingConnections() {
   const {user} = useAuth(), cache = useQueryClient(), id = useId();
   const observedLinked = useRef(new Set<string>());
   const discoveredIdentity = useRef('');
-  const [busy, setBusy] = useState(false), [review, setReview] = useState('');
+  const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(''), [failure, setFailure] = useState('');
+  const [expanded,setExpanded]=useState<Record<string,boolean>>({});
   const identityKey=`${user?.uid||''}:${user?.email||''}:${user?.emailVerified===true}`;
   async function discover() {for (let page = 0; page < 5; page++) if (!(await connectionRequest('discover')).truncated) break;discoveredIdentity.current=identityKey;}
   const query = useQuery<ConnectionsResponse>({
@@ -53,7 +54,7 @@ export default function PendingConnections() {
   });
   const data = query.data;
   const [targetNotice,setTargetNotice]=useState(''),[targetHistory,setTargetHistory]=useState(false);
-  useEffect(()=>{if(!data||!data.emailVerified||query.isError)return;const target=emailConnectionTarget(window.location.search);if(!target)return;const matches=data.connections.filter(item=>item.id.startsWith(target));if(matches.length!==1){setTargetNotice('This invitation is unavailable, no longer pending, or is not associated with your verified account. No relationship has been changed.');return;}const item=matches[0];if(connectionPending(item.status))setReview(item.id);else {setTargetHistory(true);setTargetNotice('This invitation is '+CONNECTION_LABELS[item.status]+'. Opening this link does not change its status.');}const frame=requestAnimationFrame(()=>{const row=document.querySelector<HTMLElement>('[data-connection-target="'+target+'"]');if(row){row.scrollIntoView({block:'center',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});row.focus({preventScroll:true});}});return()=>cancelAnimationFrame(frame);},[data,query.isError]);
+  useEffect(()=>{if(!data||!data.emailVerified||query.isError)return;const target=emailConnectionTarget(window.location.search);if(!target)return;const matches=data.connections.filter(item=>item.id.startsWith(target));if(matches.length!==1){setTargetNotice('This invitation is unavailable, no longer pending, or is not associated with your verified account. No relationship has been changed.');return;}const item=matches[0];if(connectionPending(item.status)){setExpanded(current=>({...current,[item.id]:true}));}else {setTargetHistory(true);setTargetNotice('This invitation is '+CONNECTION_LABELS[item.status]+'. Opening this link does not change its status.');}const frame=requestAnimationFrame(()=>{const row=document.querySelector<HTMLElement>('[data-connection-target="'+target+'"]');if(row){row.scrollIntoView({block:'center',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});row.focus({preventScroll:true});}});return()=>cancelAnimationFrame(frame);},[data,query.isError]);
   useEffect(() => {
     const newlyLinked = (data?.connections || []).filter(item => item.status === 'linked' && !observedLinked.current.has(item.id));
     if (!newlyLinked.length) return;
@@ -78,7 +79,6 @@ export default function PendingConnections() {
     try {
       const result = await connectionRequest(action, connection);
       setFeedback(action==='accept_admin_invitation'?(result.status==='linked'?'Relationship accepted. Your authorized property is available.':'Acceptance recorded. Waiting for owner acceptance.'):action === 'reject' ? 'Connection rejected.' : action === 'request_owner_verification' ? 'Ownership verification requested. An administrator must review the evidence.' : action === 'authorize_tenancy_invitation' ? 'Owner authorization recorded. The invitation is queued once delivery checks pass; the tenant must still accept.' : result.status === 'linked' ? 'Your tenancy has been connected successfully.' : 'Your acceptance has been recorded. Waiting for the property owner\u2019s approval.');
-      setReview('');
       await Promise.all(['relationshipLinks', 'userProperties', 'productHub', 'allProperties', 'property'].map(key => cache.invalidateQueries({queryKey: [key]})));
     } catch (error) {
       setFailure(error instanceof Error ? error.message : 'The connection could not be updated.');
@@ -88,7 +88,7 @@ export default function PendingConnections() {
 
   return <section id="pending-connections" className={styles.connections} aria-labelledby={`${id}-heading`}>
     <div className={styles.connectionsHeading}>
-      <div><h2 id={`${id}-heading`}>Pending Connections <span>{pending.length}</span></h2><p>Review relationship requests.</p></div>
+      <h2 id={`${id}-heading`}>Pending Connections <span aria-label={`${pending.length} pending connections`}>{pending.length}</span></h2>
       <button type="button" className={styles.connectionRefresh} disabled={busy || query.isFetching} onClick={() => void refresh()}><RefreshCw size={15} aria-hidden="true"/> Refresh</button>
     </div>
     {query.isLoading && <p className={styles.connectionFeedback} role="status"><Clock3 size={17} aria-hidden="true"/> Loading pending connections…</p>}
@@ -101,31 +101,36 @@ export default function PendingConnections() {
     {data?.truncated && <p className={styles.connectionHint}>Showing a limited set. Review these requests, then refresh for more.</p>}
     <div className={styles.connectionList}>
       {pending.map(item => {
-        const Icon = item.relationship === 'owner' ? Building2 : KeyRound;
-        const open = review === item.id;
+        const detailsOpen=expanded[item.id]===true;
         const ownership = item.relationship === 'owner';
         const canRequest = !item.adminIntake && ownership && item.viewer === 'candidate' && data?.emailVerified && ['verification_required', 'pending_owner_authorization'].includes(item.status);
         const canAccept = !item.adminIntake && !ownership && item.viewer === 'candidate' && item.status === 'pending_tenant_acceptance';
         const canApprove = !item.adminIntake && item.viewer === 'owner' && item.status === 'pending_owner_authorization';
         return <article key={item.id} data-connection-target={item.id.slice(0,16)} tabIndex={-1} className={styles.connectionRow}>
-          <Icon className={styles.connectionIcon} size={21} strokeWidth={1.4} aria-hidden="true"/>
           <div className={styles.connectionBody}>
-            <div className={styles.connectionTitle}><h3>{item.viewer === 'owner' ? item.propertyLabel || `Property ${item.propertyId}` : ownership ? 'Ownership verification' : 'Tenant connection request'}</h3><span className={styles.connectionStatus} data-state={item.status}>{!ownership && item.viewer === 'candidate' && item.status === 'pending_tenant_acceptance' ? 'Awaiting your confirmation' : CONNECTION_LABELS[item.status]}</span></div>
-            {!ownership && item.viewer === 'candidate' && <p>{item.status === 'pending_owner_authorization' ? 'Your acceptance has been recorded. Waiting for the property owner\u2019s approval.' : 'Review this tenancy invitation to connect the property to your account. The property will appear after confirmation and any required owner approval.'}</p>}
+            <div className={styles.connectionTitle}><h3 id={`${id}-${item.id}-title`}>{(item.viewer === 'owner'||data?.emailVerified&&item.review?item.propertyLabel:undefined) || (item.viewer === 'owner' ? `Property ${item.propertyId}` : ownership ? 'Ownership verification' : 'Tenant connection request')}</h3>
+              <button type="button" className={styles.connectionExpandToggle} aria-expanded={detailsOpen} aria-controls={`${id}-${item.id}-details`} onClick={()=>setExpanded(current=>({...current,[item.id]:!current[item.id]}))}>{detailsOpen?'Hide Details':'View Details'} <ChevronDown size={15} aria-hidden="true"/></button>
+            </div>
+            <div id={`${id}-${item.id}-details`} className={styles.connectionExpanded} role="region" aria-labelledby={`${id}-${item.id}-title`} hidden={!detailsOpen}>
+              <span className={styles.connectionStatus} data-state={item.status}>{!ownership && item.viewer === 'candidate' && item.status === 'pending_tenant_acceptance' ? 'Awaiting your confirmation' : CONNECTION_LABELS[item.status]}</span>
+            {data?.emailVerified&&item.review&&<dl className={styles.connectionDetails}>{Object.entries(item.review).filter(([key,value])=>!['tenancyRevision','rentTermsVersion','propertyName','unitNumber'].includes(key)&&value!==undefined&&value!==null&&value!=='').map(([key,value])=>{
+              const label=({buildingName:'Building / society',category:'Property category',structure:'Property type',address:'Property address',monthlyRent:'Contractual monthly rent',securityDeposit:'Security deposit',paymentDueDate:'Rent due day',agreementStartDate:'Agreement starts',agreementEndDate:'Agreement ends'} as Record<string,string>)[key];
+              if(!label||key==='buildingName'&&value===item.review?.propertyName)return null;
+              const display=['monthlyRent','securityDeposit'].includes(key)?new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(value)):['agreementStartDate','agreementEndDate'].includes(key)?formatDisplayDate(value,{},''):String(value);
+              return display?<div key={key}><dt>{label}</dt><dd>{display}</dd></div>:null;
+            })}</dl>}
+            {item.acceptanceReady!==true&&(item.reviewNotice||item.status==='pending_admin_verification')&&<p className={styles.connectionNotice} role="status">{ownership&&item.status==='pending_admin_verification'?'Ownership evidence is awaiting administrator review.':item.reviewNotice} <Link to="/support">Contact support</Link></p>}
+            {!ownership && item.viewer === 'candidate' && item.status==='pending_owner_authorization' && <p>Your acceptance is recorded. Waiting for owner approval.</p>}
             {item.viewer === 'owner' && item.canAuthorizeInvitation && <p>This request needs your authorization before an invitation email can be sent.</p>}
             <div className={styles.connectionActions}>
-              <button type="button" disabled={disabled} aria-expanded={open} aria-controls={`${id}-${item.id}`} onClick={() => setReview(open ? '' : item.id)}>{!ownership && item.viewer === 'candidate' ? 'Review Invitation' : 'Review'} <ChevronDown size={14} aria-hidden="true"/></button>
-              {item.adminIntake&&item.viewer==='candidate'&&!item.accepted&&<button type="button" className={styles.connectionPrimary} disabled={disabled||!open} onClick={()=>void act('accept_admin_invitation',item)}>Accept {ownership?'Ownership':'Tenancy'}</button>}{canRequest && <button type="button" className={styles.connectionPrimary} disabled={disabled} onClick={() => void act('request_owner_verification', item)}><ShieldCheck size={15} aria-hidden="true"/> Request Ownership Verification</button>}
-              {canAccept && <button type="button" className={styles.connectionPrimary} disabled={disabled || !open || !data?.emailVerified} title={!open ? 'Review the invitation before accepting' : undefined} onClick={() => void act('confirm_tenancy', item)}><Check size={15} aria-hidden="true"/> Accept Tenancy</button>}
-              {item.viewer === 'owner' && item.canAuthorizeInvitation && <button type="button" className={styles.connectionPrimary} disabled={disabled || !open} onClick={() => void act('authorize_tenancy_invitation', item)}><MailCheck size={15} aria-hidden="true"/> Authorize &amp; Send Invitation</button>}
-              {canApprove && <button type="button" className={styles.connectionPrimary} disabled={disabled || !open} onClick={() => void act('approve_tenancy', item)}><Check size={15} aria-hidden="true"/> Approve Tenant Connection</button>}
               <button type="button" className={styles.connectionReject} disabled={disabled} onClick={() => void act('reject', item)}><X size={14} aria-hidden="true"/> Reject</button>
+              {item.adminIntake&&item.viewer==='candidate'&&!item.accepted&&<button type="button" className={ownership?styles.connectionSecondary:styles.connectionPrimary} disabled={disabled||!detailsOpen||!data?.emailVerified||item.acceptanceReady!==true} onClick={()=>void act('accept_admin_invitation',item)}>Accept {ownership?'Ownership':'Tenancy'}</button>}{canRequest && <button type="button" className={styles.connectionSecondary} disabled={disabled} onClick={() => void act('request_owner_verification', item)}><ShieldCheck size={15} aria-hidden="true"/> Request Ownership Verification</button>}
+              {canAccept && <button type="button" className={styles.connectionPrimary} disabled={disabled || !detailsOpen || !data?.emailVerified || item.acceptanceReady!==true} title={!detailsOpen ? 'Review the invitation before accepting' : undefined} onClick={() => void act('confirm_tenancy', item)}><Check size={15} aria-hidden="true"/> Accept Tenancy</button>}
+              {item.viewer === 'owner' && item.canAuthorizeInvitation && <button type="button" className={styles.connectionSecondary} disabled={disabled || !detailsOpen} onClick={() => void act('authorize_tenancy_invitation', item)}><MailCheck size={15} aria-hidden="true"/> Authorize &amp; Send Invitation</button>}
+              {canApprove && <button type="button" className={styles.connectionSecondary} disabled={disabled || !detailsOpen || item.acceptanceReady!==true} onClick={() => void act('approve_tenancy', item)}><Check size={15} aria-hidden="true"/> Approve Tenant Connection</button>}
+
             </div>
-            <div id={`${id}-${item.id}`} className={styles.connectionReview} hidden={!open}>
-              <p className={styles.connectionReference}>Support reference: {item.reference}</p>
-              <p>{item.adminIntake?'PropBank Admin nominated this relationship. Accept only if it belongs to you. A tenant receives access only after the owner has also accepted.':ownership ? 'Confirm this reference with the person who reported the property. An administrator must independently review documentary ownership evidence before access is granted.' : item.viewer === 'owner' ? 'Check this reference with the tenant using contact details you already trust. Your authorization and their explicit acceptance are both required.' : 'Accept only an invitation you expect. Confirm this reference with the owner through a contact you already trust. Owner authorization is also required.'}</p>
-              {item.status === 'pending_admin_verification' && <p>Ownership evidence is reviewed through the existing administrator verification workflow. <Link to="/support">Arrange a secure review</Link></p>}
-              {item.adminIntake&&item.review&&<dl>{Object.entries(item.review).filter(([key,value])=>!['tenancyRevision','rentTermsVersion'].includes(key)&&value).map(([key,value])=><div key={key}><dt>{({category:'Property category',rentalStatus:'Rental status',monthlyRent:'Monthly rent',securityDeposit:'Deposit',paymentDueDate:'Payment due day',agreementStartDate:'Agreement start',agreementEndDate:'Agreement end'} as Record<string,string>)[key]||key}</dt><dd>{String(value)}</dd></div>)}</dl>}{item.expiresAt && <p>Expires {formatDisplayDate(item.expiresAt)}</p>}
+            {item.expiresAt && <p className={styles.connectionExpiry}><Clock3 size={14} aria-hidden="true"/> Expires <time dateTime={item.expiresAt}>{formatDisplayDate(item.expiresAt)}</time></p>}
             </div>
           </div>
         </article>;

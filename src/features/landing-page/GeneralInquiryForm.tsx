@@ -26,9 +26,10 @@ interface GeneralInquiryFormProps {
   disableDemoAutofill?: boolean;
   /** Homepage-only presentation; submission and validation remain shared. */
   compact?: boolean;
+  alwaysShowCallback?: boolean;
 }
 
-const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false, compact = false }: GeneralInquiryFormProps) => {
+const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false, compact = false, alwaysShowCallback = false }: GeneralInquiryFormProps) => {
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors,setErrors]=useState<Record<string,string>>({});
@@ -52,7 +53,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
 
   const handleInputChange = (field: string, value: string | boolean) => {
     setFormData(prev => ({ ...prev, [field]: value }));
-    setErrors(previous=>({...previous,[field]:''}));
+    setErrors(previous=>({...previous,[field]:'',...(['visitDate','visitTime'].includes(field)?{visitDate:'',visitTime:''}:{})}));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -66,8 +67,17 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
     else if(formData.name.trim().length>100)nextErrors.name='Name must be 100 characters or fewer.';
     if(!EMAIL_PATTERN.test(formData.email.trim()))nextErrors.email='Enter a valid email address.';
     const mobileError=validateIndianContact(formData.mobile);if(mobileError)nextErrors.mobile=mobileError;
-    if(formData.requestVisit&&(!formData.visitDate||formData.visitDate<indiaCalendarDate()))nextErrors.visitDate='Choose today or a future date in India.';
-    if(formData.requestVisit&&!formData.visitTime)nextErrors.visitTime='Choose a preferred time.';
+    const callbackRequested=alwaysShowCallback?Boolean(formData.visitDate||formData.visitTime):formData.requestVisit;
+    if(callbackRequested){
+      if(!formData.visitDate||formData.visitDate<indiaCalendarDate())nextErrors.visitDate='Choose today or a future callback date.';
+      if(!formData.visitTime)nextErrors.visitTime='Choose a callback time.';
+      if(alwaysShowCallback&&formData.visitDate&&formData.visitTime){
+        const time=/^(0[1-9]|1[0-2]):([0-5]\d) (AM|PM)$/.exec(formData.visitTime);
+        const hour=time?(Number(time[1])%12)+(time[3]==='PM'?12:0):0;
+        const callbackAt=time?new Date(`${formData.visitDate}T${String(hour).padStart(2,'0')}:${time[2]}:00+05:30`).getTime():NaN;
+        if(!Number.isFinite(callbackAt)||callbackAt<=Date.now())nextErrors.visitTime='Choose a future callback date and time.';
+      }
+    }
     setErrors(nextErrors);if(Object.keys(nextErrors).length){scheduleFormFeedback(submittedForm);return;}
 
     setIsSubmitting(true);
@@ -79,11 +89,11 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
       const notificationPayload = {
         type: "general_inquiry",
         title: "New General Inquiry",
-        message: `${formData.name} is interested in ${formData.listingType === 'buy' ? 'buying' : formData.listingType === 'sell' ? 'selling' : 'renting'} a ${formData.propertyType} property.${formData.requestVisit ? ` Preferred visit or callback time: ${formatDisplayDate(formData.visitDate)} at ${formData.visitTime}.` : ''}`,
+        message: `${formData.name} is interested in ${formData.listingType === 'buy' ? 'buying' : formData.listingType === 'sell' ? 'selling' : 'renting'} a ${formData.propertyType} property.${callbackRequested ? ` Preferred ${alwaysShowCallback?'callback':'visit or callback'} time: ${formatDisplayDate(formData.visitDate)} at ${formData.visitTime}.` : ''}`,
         // Inquiry details
         inquiryType: formData.listingType,
         propertyType: formData.propertyType,
-        requestVisit: formData.requestVisit,
+        requestVisit: callbackRequested,
         visitDate: formData.visitDate || "",
         visitTime: formData.visitTime || "",
         // User details from form
@@ -152,7 +162,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
         <form onSubmit={handleSubmit} data-demo-autofill={disableDemoAutofill ? "off" : undefined} className={compact ? undefined : "space-y-4"} data-compact-inquiry={compact || undefined}>
           {/* Buy / Rent Selection */}
           <div className="space-y-2">
-            <Label className="text-sm font-medium">I want to</Label>
+            <Label className="text-sm font-medium">I want to{alwaysShowCallback&&<span className="text-destructive" aria-hidden="true"> *</span>}</Label>
             <div className="flex gap-2" role="group" data-field="listingType" aria-label="I want to">
               <Button
                 type="button"
@@ -190,7 +200,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
 
           {/* Property Type Selection */}
           <div className="space-y-2">
-            <Label className="text-sm font-medium">Property Type</Label>
+            <Label className="text-sm font-medium">Property Type{alwaysShowCallback&&<span className="text-destructive" aria-hidden="true"> *</span>}</Label>
             <div className="flex gap-2 flex-wrap" role="group" data-field="propertyType" aria-label="Property type">
               <Button
                 type="button"
@@ -228,7 +238,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
 
           {/* Name */}
           <div className="space-y-2" data-inquiry-field="name">
-            <Label htmlFor="name" className="text-sm font-medium">Name</Label>
+            <Label htmlFor="name" className="text-sm font-medium">Name{alwaysShowCallback&&<span className="text-destructive" aria-hidden="true"> *</span>}</Label>
             <Input
               id="name"
               type="text"
@@ -243,7 +253,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
 
           {/* Email */}
           <div className="space-y-2" data-inquiry-field="email">
-            <Label htmlFor="email" className="text-sm font-medium">Email ID</Label>
+            <Label htmlFor="email" className="text-sm font-medium">Email ID{alwaysShowCallback&&<span className="text-destructive" aria-hidden="true"> *</span>}</Label>
             <Input
               id="email"
               type="email"
@@ -257,7 +267,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
 
           {/* Mobile */}
           <div className="space-y-2" data-inquiry-field="mobile">
-            <Label htmlFor="mobile" className="text-sm font-medium">Mobile No.</Label>
+            <Label htmlFor="mobile" className="text-sm font-medium">Mobile No.{alwaysShowCallback&&<span className="text-destructive" aria-hidden="true"> *</span>}</Label>
             <Input
               id="mobile"
               type="tel"
@@ -271,7 +281,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
           </div>
 
           {/* Request Visit Checkbox */}
-          <div className="flex items-center space-x-2">
+          {!alwaysShowCallback&&<><div className="flex items-center space-x-2">
             <Checkbox
               id="requestVisit"
               checked={formData.requestVisit}
@@ -281,11 +291,13 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
               Preferred Visit / Callback Time (Optional)
             </Label>
           </div>
-          {formData.requestVisit&&<p className="text-xs text-muted-foreground">This is a preference for our team to discuss with you; it does not schedule a confirmed visit.</p>}
+          {formData.requestVisit&&<p className="text-xs text-muted-foreground">This is a preference for our team to discuss with you; it does not schedule a confirmed visit.</p>}</>}
 
           {/* Date & Time - Show only if request visit is checked */}
-          {formData.requestVisit && (
-            <div className="grid grid-cols-2 gap-3">
+          {(alwaysShowCallback||formData.requestVisit) && (
+            <div className="space-y-2">
+              {alwaysShowCallback&&<p className="text-sm font-medium">Callback Date &amp; Time</p>}
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label htmlFor="visitDate" className="text-sm font-medium">Date</Label>
                 <DatePicker id="visitDate"
@@ -299,7 +311,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
               <div className="space-y-2">
                 <Label htmlFor="visitTime" className="text-sm font-medium">Time</Label>
                 <Select value={formData.visitTime} onValueChange={(value) => handleInputChange("visitTime", value)}>
-                  <SelectTrigger data-field="visitTime" className="h-9" aria-invalid={!!errors.visitTime} aria-describedby={errors.visitTime?'inquiry-visitTime-error':undefined}>
+                  <SelectTrigger id="visitTime" data-field="visitTime" className="h-9" aria-invalid={!!errors.visitTime} aria-describedby={errors.visitTime?'inquiry-visitTime-error':undefined}>
                     <SelectValue placeholder="Select time" />
                   </SelectTrigger>
                   <SelectContent>
@@ -317,6 +329,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
                 </Select>
                 {errors.visitTime&&<p id="inquiry-visitTime-error" role="alert" className="text-sm text-destructive">{errors.visitTime}</p>}
               </div>
+            </div>
             </div>
           )}
 

@@ -30,7 +30,7 @@ test('invitation registration return retains only opaque review target; opening 
  assert.equal(app.load('@/lib/auth-navigation').safeAuthNext(next),registered);
  assert.equal(links.emailConnectionTarget('?connection='+id.slice(0,16)),id.slice(0,16));
  assert.equal(links.emailConnectionTarget('?connection=other@example.invalid'),'');
- const source=fs.readFileSync('src/features/properties/PendingConnections.tsx','utf8');assert.match(source,/setReview\(item\.id\)/);
+ const source=fs.readFileSync('src/features/properties/PendingConnections.tsx','utf8');assert.match(source,/setExpanded/);
 });
 test('CTA validation rejects external origins, sensitive query keys, malformed paths and nested auth redirects',()=>{
  for(const value of ['//evil.invalid','https://evil.invalid','javascript:alert(1)','/property/%2fescape','/my-account?%74oken=secret','/my-account?email=private','/auth?mode=register&next=https%3A%2F%2Fevil.invalid','/auth?mode=register&next=%2Fauth'])assert.equal(links.validatedEmailPath(value),'',value);
@@ -81,9 +81,9 @@ test('executed invitation targeting opens only verified matching pending request
  function visit(n){if(ts.isCallExpression(n)&&n.expression.getText(sf)==='useEffect'&&n.arguments[0]?.getText(sf).includes('emailConnectionTarget'))callback=n.arguments[0].getText(sf);ts.forEachChild(n,visit);}visit(sf);assert.ok(callback);
  const code=ts.transpileModule('const effect='+callback+';', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  for(const status of ['pending','rejected','expired','wrong-account','unverified']){
-  let review='',notice='',history=false;const data={emailVerified:status!=='unverified',connections:status==='wrong-account'?[]:[{id:'a'.repeat(64),status}]};
-  const effect=new Function('data','query','emailConnectionTarget','window','setTargetNotice','connectionPending','setReview','setTargetHistory','CONNECTION_LABELS','requestAnimationFrame','cancelAnimationFrame','document',code+';return effect;')(data,{isError:false},()=> 'a'.repeat(16),{location:{search:'?connection='+ 'a'.repeat(16)}},value=>notice=value,value=>value==='pending',value=>review=value,value=>history=value,{rejected:'Rejected',expired:'Expired'},()=>1,()=>{},{querySelector:()=>null});
-  effect();assert.equal(!!review,status==='pending');if(['rejected','expired'].includes(status)){assert.equal(history,true);assert.match(notice,/Opening this link does not change its status/);}if(status==='wrong-account')assert.match(notice,/unavailable/);
+  let expanded=false,notice='',history=false;const data={emailVerified:status!=='unverified',connections:status==='wrong-account'?[]:[{id:'a'.repeat(64),status}]};
+  const effect=new Function('data','query','emailConnectionTarget','window','setTargetNotice','connectionPending','setTargetHistory','CONNECTION_LABELS','requestAnimationFrame','cancelAnimationFrame','document','setExpanded',code+';return effect;')(data,{isError:false},()=> 'a'.repeat(16),{location:{search:'?connection='+ 'a'.repeat(16)}},value=>notice=value,value=>value==='pending',value=>history=value,{rejected:'Rejected',expired:'Expired'},()=>1,()=>{},{querySelector:()=>null},update=>{expanded=!!update({})['a'.repeat(64)];});
+  effect();assert.equal(expanded,status==='pending');if(['rejected','expired'].includes(status)){assert.equal(history,true);assert.match(notice,/Opening this link does not change its status/);}if(status==='wrong-account')assert.match(notice,/unavailable/);
  }
 });
 

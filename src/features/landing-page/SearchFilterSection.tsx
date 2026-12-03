@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import {purchasePricePresets,rentalPricePresets,pricePresetLabel,formatSearchPrice} from "@/lib/property-search-price";
 import { Search, Filter } from "lucide-react";
 import styles from "./SearchFilterSection.module.css";
 
@@ -16,8 +17,8 @@ interface SearchFilterSectionProps {
   setSelectedCategories: (categories: string[]) => void;
   selectedProjectCondition: string;
   setSelectedProjectCondition: (val: string) => void;
-  budgetRange: { min: number; max: number };
-  setBudgetRange: (range: { min: number; max: number }) => void;
+  budgetRange: { min: number; max: number; maxSet?:boolean };
+  setBudgetRange: (range: { min: number; max: number; maxSet?:boolean }) => void;
   clearFilters: () => void;
   handleSearch: () => void;
 }
@@ -29,15 +30,13 @@ export const SearchFilterSection: React.FC<SearchFilterSectionProps> = ({
   handleCategoryToggle, setSelectedCategories, selectedProjectCondition,
   setSelectedProjectCondition, budgetRange, setBudgetRange, clearFilters, handleSearch,
 }) => {
-  const hasFilters = Boolean(searchQuery.trim() || selectedCategories.length || selectedProjectCondition || budgetRange.min || budgetRange.max || (searchType !== "all"));
+  const hasFilters = Boolean(searchQuery.trim() || selectedCategories.length || selectedProjectCondition || budgetRange.min || budgetRange.max || budgetRange.maxSet || (searchType !== "all"));
   const categoryOptions = [
     { value: "residential", label: "Residential" },
     { value: "commercial", label: "Commercial" },
     { value: "industrial", label: "Industrial" },
   ];
-  const budgets = searchType === "rent"
-    ? [{ value: 5000, label: "₹5,000" }, { value: 10000, label: "₹10,000" }, { value: 20000, label: "₹20,000" }, { value: 30000, label: "₹30,000" }, { value: 50000, label: "₹50,000" }, { value: 100000, label: "₹1 lakh" }, { value: 200000, label: "₹2 lakh" }, { value: 500000, label: "₹5 lakh" }]
-    : [{ value: 1000000, label: "₹10 lakh" }, { value: 2000000, label: "₹20 lakh" }, { value: 3000000, label: "₹30 lakh" }, { value: 5000000, label: "₹50 lakh" }, { value: 7500000, label: "₹75 lakh" }, { value: 10000000, label: "₹1 crore" }, { value: 20000000, label: "₹2 crore" }, { value: 50000000, label: "₹5 crore" }, { value: 100000000, label: "₹10 crore" }];
+  const budgets=(searchType==='rent'?rentalPricePresets:purchasePricePresets).map(value=>({value,label:pricePresetLabel(value)}));
   const [showAdvanced, setShowAdvanced] = React.useState(false);
   return (
     <section id="find-property" className={`${styles.section} ${advancedOnly ? styles.compact : ""}`} aria-labelledby="property-search-heading">
@@ -69,8 +68,7 @@ export const SearchFilterSection: React.FC<SearchFilterSectionProps> = ({
           </div>
           {(advancedOnly || showAdvanced) && <div className={styles.advanced} id="landing-advanced-filters">
             <div className={styles.field}><label htmlFor="landing-condition">Project status</label><select id="landing-condition" value={selectedProjectCondition} onChange={(e)=>setSelectedProjectCondition(e.target.value)}><option value="">All projects</option><option value="New Project">New project</option><option value="Ready Project">Ready project</option><option value="Preleased">Preleased</option></select></div>
-            <div className={styles.field}><label htmlFor="landing-budget-min">Minimum budget</label><select id="landing-budget-min" value={budgetRange.min} onChange={(e)=>setBudgetRange({...budgetRange,min:Number(e.target.value)})}><option value={0}>No minimum</option>{budgets.map(b=><option key={b.value} value={b.value}>{b.label}</option>)}</select></div>
-            <div className={styles.field}><label htmlFor="landing-budget-max">Maximum budget</label><select id="landing-budget-max" value={budgetRange.max} onChange={(e)=>setBudgetRange({...budgetRange,max:Number(e.target.value)})}><option value={0}>No maximum</option>{budgets.map(b=><option key={b.value} value={b.value}>{b.label}</option>)}</select></div>
+            <div className={styles.field}><label htmlFor="landing-budget-min">{searchType==='rent'?'Starting Monthly Rent':'Starting Price'}</label><select id="landing-budget-min" value={budgetRange.min} onChange={(e)=>setBudgetRange({min:Number(e.target.value),max:0,maxSet:false})}><option value={0}>{searchType==='rent'?'Any Rent':'Any Price'}</option>{budgetRange.min>0&&!budgets.some(b=>b.value===budgetRange.min)&&<option value={budgetRange.min}>{formatSearchPrice(budgetRange.min)}</option>}{budgets.map(b=><option key={b.value} value={b.value}>{b.label}</option>)}</select></div>
           </div>}
           {hasFilters && <div className={styles.activeFilters}><span>Filters selected</span><button type="button" onClick={clearFilters}>Clear all <span aria-hidden="true">×</span></button></div>}
         </div>

@@ -1,4 +1,5 @@
 "use client";
+import {inspectionRequestError} from '@/lib/inspection-report-policy';
 import {formatDisplayDate} from '@/lib/date-format';
 
 
@@ -21,15 +22,15 @@ const InspectionReportList: React.FC<InspectionReportListProps> = ({ propertyId 
     const fetchInspectionReports = useCallback(async () => {
         setLoadingReports(true);setFailure("");
         try {
-            const response = await apiFetch(`${API_BASE_URL}/inspection-reports/property/${propertyId}`);
+            const response = await apiFetch(`${API_BASE_URL}/inspection-reports/property/${encodeURIComponent(propertyId)}`);
             if (!response.ok) {
-                setFailure("Could not load inspection history. Check your access and try again.");
+                setFailure(inspectionRequestError(response.status));
                 return;
             }
             const data = await response.json();
-            if (data.success) {
+            if (data.success && (data.reports==null||Array.isArray(data.reports))) {
                 setInspectionReports(data.reports || []);
-            }
+            } else setFailure(inspectionRequestError(500));
         } catch (error) {
             setFailure("Could not load inspection history. Please try again.");
         } finally {
@@ -46,7 +47,7 @@ const InspectionReportList: React.FC<InspectionReportListProps> = ({ propertyId 
         return <p className="text-sm text-muted-foreground">Loading reports...</p>;
     }
 
-    if(failure)return <p role="alert" className="text-destructive">{failure}</p>;
+    if(failure)return <div><p role="alert" className="text-destructive">{failure}</p><button type="button" className="text-sm underline" onClick={()=>void fetchInspectionReports()}>Retry inspection history</button></div>;
     if (inspectionReports.length === 0) {
         return <p className="mt-4 text-sm text-muted-foreground">No inspection reports yet.</p>;
     }

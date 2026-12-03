@@ -26,7 +26,7 @@ export const useLandingProperties = () => {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [selectedProjectCondition, setSelectedProjectCondition] = useState<string>("");
-  const [budgetRange, setBudgetRange] = useState<{ min: number; max: number }>({ min: 0, max: 0 });
+  const [budgetRange, setBudgetRange] = useState<{ min: number; max: number; maxSet?:boolean }>({ min: 0, max: 0 });
   const observerTarget = useRef<HTMLDivElement>(null);
   
   const [user, setUser] = useState<User | null>(null);
@@ -137,7 +137,7 @@ export const useLandingProperties = () => {
       selectedListingTypes.length > 0 ||
       selectedProjectCondition !== "" ||
       budgetRange.min > 0 ||
-      budgetRange.max > 0;
+      budgetRange.max > 0 || budgetRange.maxSet===true;
 
     setIsSearching(hasActiveFilters);
 

@@ -22,7 +22,7 @@ interface PropertiesSectionProps {
   searchQuery: string;
   searchType: string;
   selectedProjectCondition: string;
-  budgetRange: { min: number; max: number };
+  budgetRange: { min: number; max: number; maxSet?:boolean };
   filteredCount: number;
   sendingEnquiry: string | null;
   handleEnquireProperty: (property: Property) => Promise<void>;
@@ -77,7 +77,7 @@ export const PropertiesSection: React.FC<PropertiesSectionProps> = ({
   selectedCategories, searchQuery, searchType, selectedProjectCondition,
   budgetRange, filteredCount, sendingEnquiry, handleEnquireProperty, observerTargetRef,
 }) => {
-  const filtered = isSearching || selectedCategories.length > 0 || Boolean(searchQuery.trim()) || searchType !== "all" || Boolean(selectedProjectCondition) || budgetRange.min > 0 || budgetRange.max > 0;
+  const filtered = isSearching || selectedCategories.length > 0 || Boolean(searchQuery.trim()) || searchType !== "all" || Boolean(selectedProjectCondition) || budgetRange.min > 0 || budgetRange.max > 0 || budgetRange.maxSet===true;
   return (
     <section id="featured-properties" aria-labelledby="featured-properties-heading" className={styles.section}>
       <div className={styles.shell}>

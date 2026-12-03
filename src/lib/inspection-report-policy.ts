@@ -24,3 +24,13 @@ export function validateInspectionFiles(type:InspectionReportType,files:Inspecti
  if(total>INSPECTION_FILE_LIMITS.totalBytes)return 'Inspection attachments must total 25 MB or less';
  return null;
 }
+
+export function inspectionRequestError(status:number, action:'load'|'submit'='load'):string {
+ if(status===401)return 'Your session has expired. Sign in again to continue.';
+ if(status===403)return 'You do not have permission to access inspection reports for this property.';
+ if(status===404)return 'This property is unavailable or could not be found.';
+ if(status===409)return 'This report conflicts with the current record. Review the property before trying again.';
+ if(status===400||status===422)return 'Check the report type, report details and attachments before submitting.';
+ if(status===429)return 'Too many requests. Wait a moment before trying again.';
+ return action==='load'?'Inspection history is temporarily unavailable. Please try again.':'The report could not be saved. Your entries are preserved. Please try again.';
+}

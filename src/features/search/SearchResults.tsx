@@ -1,4 +1,5 @@
 "use client";
+import {purchasePricePresets,rentalPricePresets,pricePresetLabel,formatSearchPrice} from '@/lib/property-search-price';
 import {propertyPricing} from '@/lib/property-presentation';
 
 import {formatPropertyAddress} from "@/lib/property-address";
@@ -57,17 +58,17 @@ const SearchResults = () => {
   },[locationKey]);
   useDataRefresh(['properties'],()=>{void performSearch(appliedSearch.current);});
   const applyFilters=(selection=filters)=>{
-    if(selection.min&&selection.max&&selection.min>selection.max){toast({title:'Check your budget',description:'Maximum budget must be at least the minimum budget.',variant:'destructive'});return;}
-    const params=discoveryParams(selection);if(params.toString()===locationKey)void performSearch(selection);else setSearchParams(params);
+    if(!Number.isFinite(selection.min)||!Number.isFinite(selection.max)||selection.min<0||selection.max<0||(selection.maxSet??selection.max>0)&&selection.min>selection.max){toast({title:'Check your budget',description:'Maximum budget must be at least the minimum budget.',variant:'destructive'});return;}
+    const next={...selection,max:0,maxSet:false}; const params=discoveryParams(next);if(params.toString()===locationKey)void performSearch(next);else setSearchParams(params);
   };
   const handleSearch=(event:React.FormEvent)=>{event.preventDefault();applyFilters();};
-  const handleTypeChange=(type:'buy'|'rent')=>{const selection={...filters,type,kinds:[],min:0,max:0};setFilters(selection);applyFilters(selection);};
+  const handleTypeChange=(type:'buy'|'rent')=>{const selection={...filters,type,kinds:[],min:0,max:0,maxSet:false};setFilters(selection);applyFilters(selection);};
   const clearFilters=()=>{const selection=readDiscoveryFilters(new URLSearchParams({type:filters.type}));setFilters(selection);applyFilters(selection);};
   const updateFilter=<K extends keyof DiscoveryFilters>(key:K,value:DiscoveryFilters[K])=>setFilters(previous=>({...previous,[key]:value}));
   const searchType=filters.type,searchQuery=filters.query,selectedCategories=filters.categories,selectedListingTypes=filters.kinds,selectedProjectCondition=filters.condition;
   const hasMore=Object.values(cursors).some(Boolean);
   const visibleProperties=useMemo(()=>sortDiscoveryProperties(properties,filters.sort),[properties,filters.sort]);
-  const filterCount=selectedCategories.length+selectedListingTypes.length+Number(Boolean(selectedProjectCondition))+Number(Boolean(filters.min||filters.max));
+  const filterCount=selectedCategories.length+selectedListingTypes.length+Number(Boolean(selectedProjectCondition))+Number(Boolean(filters.min||filters.max||filters.maxSet));
 
   const handleEnquireProperty = async (property: Property) => {
     if(enquiryInFlight.current)return;
@@ -170,7 +171,7 @@ const SearchResults = () => {
               <input aria-label="Search property location, type or features" value={searchQuery} onChange={(e) => updateFilter('query',e.target.value)} placeholder="City, locality or property name" /></div>
             </label>
             <label className={styles.selectField}>Property Type<select aria-label="Property category" value={selectedCategories.length===1?selectedCategories[0]:''} onChange={event=>updateFilter('categories',event.target.value?[event.target.value]:[])}><option value="">{selectedCategories.length>1?'Multiple categories':'All categories'}</option>{['residential','commercial','industrial'].map(category=><option key={category} value={category}>{category[0].toUpperCase()+category.slice(1)}</option>)}</select></label>
-            <label className={styles.selectField}>{searchType==='rent'?'Rent up to / month':'Budget up to'}<input aria-label="Maximum budget" type="number" min="0" step="1" placeholder="Any budget (INR)" value={filters.max||''} onChange={event=>updateFilter('max',Math.max(0,Number(event.target.value)||0))}/></label>
+            <label className={styles.selectField}>{searchType==='rent'?'Starting Monthly Rent':'Starting Price'}<select aria-label={searchType==='rent'?'Starting Monthly Rent':'Starting Price'} value={filters.min} onChange={event=>setFilters(previous=>({...previous,min:Number(event.target.value),max:0,maxSet:false}))}><option value={0}>{searchType==='rent'?'Any Rent':'Any Price'}</option>{filters.min>0&&!(searchType==='rent'?rentalPricePresets:purchasePricePresets).includes(filters.min)&&<option value={filters.min}>{formatSearchPrice(filters.min)}</option>}{(searchType==='rent'?rentalPricePresets:purchasePricePresets).map(value=><option key={value} value={value}>{pricePresetLabel(value)}</option>)}</select></label>
             <button className={styles.submit} type="submit" disabled={loading}>{loading ? <Loader2 size={18} className={styles.spinner} /> : <Search size={18} />} <span>{loading ? 'Searching' : 'Search Properties'}</span></button>
           </form>
           <div className={styles.toolbar}>
@@ -186,7 +187,7 @@ const SearchResults = () => {
             </label>
             <fieldset className={styles.filterGroup}><legend>Property category</legend><div className={styles.filterOptions}>{['Residential', 'Commercial', 'Industrial'].map(category => <label key={category} className={styles.checkOption}><input type="checkbox" checked={selectedCategories.includes(category.toLowerCase())} onChange={e => updateFilter('categories',e.target.checked ? [...selectedCategories,category.toLowerCase()] : selectedCategories.filter(x => x !== category.toLowerCase()))} /> {category}</label>)}</div></fieldset>
             <fieldset className={styles.filterGroup}><legend>Listing purpose</legend><div className={styles.filterOptions}>{['buy','rent'].map(type => <label key={type} className={styles.checkOption}><input type="checkbox" checked={selectedListingTypes.includes(type as 'buy'|'rent')} onChange={e => updateFilter('kinds',e.target.checked ? [...selectedListingTypes,type as 'buy'|'rent'] : selectedListingTypes.filter(x => x !== type))} /> {type === 'buy' ? 'For sale' : 'For rent'}</label>)}</div></fieldset>
-            <label>Minimum budget (INR)<input type="number" min="0" step="1" value={filters.min||''} onChange={event=>updateFilter('min',Math.max(0,Number(event.target.value)||0))} placeholder="No minimum" /></label><button className={styles.applyFilters} type="button" onClick={() => applyFilters()}>Apply filters <ArrowRight size={16}/></button>
+            <button className={styles.applyFilters} type="button" onClick={() => applyFilters()}>Apply filters <ArrowRight size={16}/></button>
           </div>}
         </section>
 

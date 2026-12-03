@@ -1,0 +1,73 @@
+.connections { flex:1 1 100%; width:100%; min-width:0; color:#0b1d39; font-family:var(--pb-ui); scroll-margin-top:112px; }
+.connectionsHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+.connectionsHeading h2 { display:flex; align-items:center; gap:8px; margin:0; font-size:18px; font-weight:650; line-height:1.4; }
+.connectionsHeading h2>span { display:inline-grid; place-items:center; min-width:24px; height:24px; padding:0 7px; border-radius:999px; background:#f4ead7; color:#79541b; font-size:12px; font-weight:700; }
+.connections p { margin:0; color:#627084; font-size:13px; line-height:1.55; overflow-wrap:anywhere; }
+.connections h3 { margin:0; color:#0b1d39; font-size:15px; font-weight:650; line-height:1.45; }
+.connections button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:40px; min-width:0; max-width:100%; padding:8px 12px; border:1px solid #dcd6ca; border-radius:7px; background:#fffdfa; color:#0b1d39; font:600 13px var(--pb-ui); line-height:1.4; overflow-wrap:anywhere; cursor:pointer; transition:background .18s; }
+.connections button svg { flex-shrink:0; }
+.connections button:hover:enabled { background:#f4eee3; }
+.connections button:disabled { opacity:.55; cursor:not-allowed; }
+.connections button:focus-visible,.connections a:focus-visible,.connections summary:focus-visible { outline:2px solid #c89432; outline-offset:3px; }
+.connections a { font-size:13px; color:#79541b; text-decoration:underline; text-underline-offset:3px; }
+.connections .connectionRefresh { flex-shrink:0; min-height:36px; padding:6px 10px; background:transparent; }
+.connectionList { display:grid; gap:10px; min-width:0; }
+.connectionRow { display:grid; grid-template-columns:32px minmax(0,1fr); align-items:start; gap:12px; padding:16px; border:1px solid #e4dccf; border-radius:12px; background:#fffdfa; scroll-margin-top:112px; }
+.connectionIcon { box-sizing:content-box; padding:6px; border-radius:8px; color:#99702a; background:#f4ead7; }
+.connectionBody { min-width:0; }
+.connectionTitle { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.connectionTitle h3 { min-width:0; overflow-wrap:anywhere; }
+.connectionStatus { flex-shrink:0; max-width:100%; padding:4px 9px; border-radius:999px; background:#f4ead7; color:#79541b; font-size:12px; font-weight:600; line-height:1.5; overflow-wrap:anywhere; }
+.connectionStatus[data-state='pending_admin_verification'] { color:#304e69; background:#eaf0f5; }
+.connectionBody>p { margin-top:5px; }
+.connectionExpiry { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
+.connectionActions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; margin-top:12px; }
+.connections .connectionPrimary { background:#0b1d39; border-color:#0b1d39; color:#fff; }
+.connections .connectionPrimary:hover:enabled { background:#193454; }
+.connections .connectionReject { color:#984338; border-color:#dfd3cc; }
+.phoneRequired { display:grid; grid-template-columns:24px minmax(0,1fr); gap:10px; padding:14px; margin:10px 0; border:1px solid #e4dccf; border-radius:10px; background:#fffdfa; }
+.phoneRequired>svg { color:#99702a; }
+.phoneRequired p { margin-top:4px; }
+.phoneRequired a { display:inline-flex; align-items:center; min-height:40px; margin:5px 14px 0 0; }
+.connectionHistory { margin-top:10px; border-top:1px solid #e4dccf; font-size:12px; }
+.connectionHistory summary { padding:10px 0; min-height:40px; color:#627084; cursor:pointer; }
+.connectionHistory summary>span { margin-left:6px; }
+.connectionHistory>div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:5px 12px; padding:8px 0; color:#627084; overflow-wrap:anywhere; }
+.connections .connectionEmpty,.connections .connectionFeedback { display:flex; align-items:center; gap:8px; padding:12px; border:1px solid #e4dccf; border-radius:8px; background:#fffdfa; }
+.connections .connectionError { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 0; color:#984338; font-size:13px; }
+.connectionError p { color:inherit; }
+.connections .connectionHint { margin-bottom:10px; }
+@media(max-width:650px) {
+ .connectionsHeading h2 { font-size:17px; }
+ .connectionRow { gap:9px; padding:12px; grid-template-columns:28px minmax(0,1fr); }
+ .connectionIcon { width:18px; height:18px; padding:5px; }
+ .connectionTitle { flex-direction:column; gap:6px; }
+ .connectionStatus { flex-shrink:1; }
+ .connectionMetadata { align-items:flex-start; flex-direction:column; gap:4px; }
+ .connectionActions button { flex:1 1 150px; min-height:44px; }
+ .connectionHistory>div { flex-direction:column; }
+}
+@media(prefers-reduced-motion:reduce) { .connections button { transition:none; } }
+
+.connectionDetails { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 16px; margin:10px 0 0; }
+.connectionDetails>div { min-width:0; }
+.connectionDetails dt { color:#627084; font-size:12px; }
+.connectionDetails dd { margin:2px 0 0; color:#0b1d39; font-size:13px; overflow-wrap:anywhere; }
+.connections .connectionNotice { margin-top:8px; font-size:12px; }
+@media(max-width:650px) { .connectionDetails { grid-template-columns:minmax(0,1fr); } }
+
+/* Property details are the only review disclosure. */
+.connectionRow { display:block; padding:12px 16px; }
+.connectionTitle { align-items:center; }
+.connectionTitle h3 { flex:1; }
+.connections .connectionExpandToggle { flex-shrink:0; min-height:40px; background:transparent; border-color:#d3bd95; }
+.connectionExpandToggle svg { transition:transform .16s; }
+.connectionExpandToggle[aria-expanded='true'] svg { transform:rotate(180deg); }
+.connectionExpanded { margin-top:12px; padding-top:12px; border-top:1px solid #e4dccf; }
+.connectionExpanded[hidden] { display:none; }
+.connectionExpanded:not([hidden]) { animation:connectionReveal .16s ease-out; }
+@keyframes connectionReveal { from { opacity:.4; transform:translateY(-2px); } to { opacity:1; transform:none; } }
+@media(max-width:650px) { .connectionRow { padding:12px; } .connectionTitle { flex-direction:row; align-items:flex-start; } .connections .connectionExpandToggle { min-height:44px; padding-inline:9px; } }
+@media(prefers-reduced-motion:reduce) { .connectionExpanded:not([hidden]) { animation:none; } .connectionExpandToggle svg { transition:none; } }
+
+.connections .connectionSecondary { color:#0b1d39; background:#fffdfa; border-color:#dcd6ca; }

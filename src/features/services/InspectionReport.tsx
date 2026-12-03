@@ -16,6 +16,7 @@ import { auth } from "../../firebase";
 import { User, onAuthStateChanged } from "firebase/auth";
 import { API_BASE_URL } from "../../utils/config";
 import {
+  inspectionRequestError,
   INSPECTION_FILE_LIMITS,
   dataUrlBytes,
   inspectionPayload,
@@ -33,6 +34,8 @@ const InspectionReport = () => {
   const [user, setUser] = useState<User | null>(null);
   const [property, setProperty] = useState<any>(null);
   const [reportType, setReportType] = useState<string>("");
+  const [fieldErrors,setFieldErrors]=useState<Record<string,string>>({});
+  const [submitError,setSubmitError]=useState('');
   const [report, setReport] = useState<string>("");
   const submission=useRef(false),requestKey=useRef(crypto.randomUUID());
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -121,7 +124,7 @@ const InspectionReport = () => {
       setPossessionLetterFile('');
       if (fileInputRefs.current.possessionLetterFile) fileInputRefs.current.possessionLetterFile.value = '';
     }
-    setReportType(next);
+    setReportType(next);setFieldErrors(previous=>({...previous,reportType:''}));
   };
 
   useEffect(() => {
@@ -256,22 +259,13 @@ const InspectionReport = () => {
       return;
     }
 
-    if (!reportType) {
-      toast({
-        title: "Report Type Required",
-        description: "Please select a report type",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    if (!report.trim()) {
-      toast({
-        title: "Report Required",
-        description: "Please provide the inspection report details",
-        variant: "destructive"
-      });
-      return;
+    const errors:Record<string,string>={};
+    if(!inspectionType(reportType))errors.reportType='Select On Possession or On Handover.';
+    if(!report.trim())errors.report='Enter the inspection report details.';
+    setFieldErrors(errors);setSubmitError('');
+    if(Object.keys(errors).length){
+      const control=(e.currentTarget as HTMLFormElement)?.querySelector<HTMLElement>(!inspectionType(reportType)?'#reportType':'#report');
+      control?.scrollIntoView({block:'center',behavior:'auto'});control?.focus();return;
     }
 
     submission.current=true;setSubmitting(true);
@@ -301,9 +295,10 @@ const InspectionReport = () => {
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(()=>null);
+      if(!response.ok||!data?.success){setSubmitError(inspectionRequestError(response.status,'submit'));return;}
 
-      if (response.ok&&data.success) {
+      if (data.success) {
         requestKey.current=crypto.randomUUID();
         toast({
           title: "Report Submitted",
@@ -329,7 +324,7 @@ const InspectionReport = () => {
         throw new Error(data.message || 'Failed to submit report');
       }
     } catch (error) {
-      
+      setSubmitError('Could not connect to save the report. Your entries are preserved. Please try again.');
       toast({
         title: "Error",
         description: "Failed to submit inspection report. Please try again later.",
@@ -488,7 +483,7 @@ const InspectionReport = () => {
               <div className="space-y-2">
                 <Label htmlFor="reportType">Report Type *</Label>
                 <Select value={reportType} onValueChange={changeReportType}>
-                  <SelectTrigger id="reportType">
+                  <SelectTrigger id="reportType" aria-invalid={!!fieldErrors.reportType} aria-describedby={fieldErrors.reportType?"inspection-reportType-error":undefined}>
                     <SelectValue placeholder="Select report type" />
                   </SelectTrigger>
                   <SelectContent>
@@ -499,6 +494,7 @@ const InspectionReport = () => {
               </div>
 
               {/* On Possession Section */}
+              {fieldErrors.reportType&&<p id="inspection-reportType-error" role="alert" className="text-sm text-destructive">{fieldErrors.reportType}</p>}
               {reportType === "on_possession" && (
                 <div className="space-y-6 border rounded-lg p-4">
                   <h3 className="font-semibold text-lg">1. On Possession</h3>
@@ -599,19 +595,21 @@ const InspectionReport = () => {
               <div className="space-y-2">
                 <Label htmlFor="report">Inspection Report *</Label>
                 <Textarea
-                  id="report"
+                  id="report" aria-invalid={!!fieldErrors.report} aria-describedby={fieldErrors.report?"inspection-report-error":undefined}
                   placeholder="Enter the inspection report details as per the table format..."
                   value={report}
-                  onChange={(e) => setReport(e.target.value)}
+                  onChange={(e) => {setReport(e.target.value);setFieldErrors(previous=>({...previous,report:''}));}}
                   rows={8}
                   className="resize-none"
                 />
               </div>
 
+              {fieldErrors.report&&<p id="inspection-report-error" role="alert" className="text-sm text-destructive">{fieldErrors.report}</p>}
+              {submitError&&<p role="alert" className="text-sm text-destructive">{submitError}</p>}
               <div className="flex gap-4">
                 <Button
                   type="submit"
-                  disabled={submitting || !reportType || !report.trim()}
+                  disabled={submitting}
                   className="flex-1"
                 >
                   {submitting ? (

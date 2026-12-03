@@ -1,3 +1,4 @@
+import {matchesSearchPrice} from '@/lib/property-search-price';
 import { Property } from "@/services/propertyService";
 
 export const filterProperties = (
@@ -7,7 +8,7 @@ export const filterProperties = (
   selectedListingTypes: string[],
   selectedCategories: string[],
   selectedProjectCondition: string,
-  budgetRange: { min: number; max: number }
+  budgetRange: { min: number; max: number; maxSet?:boolean }
 ): Property[] => {
   let filtered = [...allProperties];
 
@@ -68,19 +69,7 @@ export const filterProperties = (
     filtered = filtered.filter((property) => property.projectCondition === selectedProjectCondition);
   }
 
-  if (budgetRange.min > 0 || budgetRange.max > 0) {
-    filtered = filtered.filter((property) => {
-      const price = property.price || 0;
-      if (budgetRange.min > 0 && budgetRange.max > 0) {
-        return price >= budgetRange.min && price <= budgetRange.max;
-      } else if (budgetRange.min > 0) {
-        return price >= budgetRange.min;
-      } else if (budgetRange.max > 0) {
-        return price <= budgetRange.max;
-      }
-      return true;
-    });
-  }
+  filtered=filtered.filter(property=>matchesSearchPrice(property,searchType,budgetRange));
 
   return filtered;
 };
