@@ -42,8 +42,8 @@ export async function stagePropertyActivity(tx:FirebaseFirestore.Transaction,use
   const tenants=ownerOrAdmin&&(event.tenantScope==='none'||property.listingType==='manage'||event.document&&privateLeaseEvidence(event.document,property))?[]:await activePropertyTenants(tx,property);
   if(!listingAgent&&user.role!=='admin'&&user.uid!==property.ownerUID&&(property.listingType==='manage'||!tenants.some(t=>t.userUID===user.uid)))throw new AccessError(403,'An active confirmed tenancy is required');
   const eligible=property.listingType==='manage'||event.tenantScope==='none'||event.document&&privateLeaseEvidence(event.document,property)?[]:
-    tenants.filter(t=>(event.tenantScope!=='requester'||t.userUID===user.uid)&&(!event.tenantUIDs||event.tenantUIDs.includes(s(t.userUID))));
-  const recipients=Array.from(new Set([...(event.notifyOwner===false?[]:[s(property.ownerUID)]),...eligible.map(t=>s(t.userUID))])).filter(uid=>uid&&uid!==user.uid)
+    tenants.filter(t=>(!event.document?.sharingScope||event.document.sharingScope==='property'||event.document.sharingScope==='tenancy'&&t.id===event.document.tenancyId)&&(event.tenantScope!=='requester'||t.userUID===user.uid)&&(!event.tenantUIDs||event.tenantUIDs.includes(s(t.userUID))));
+  const recipients=Array.from(new Set([...(event.notifyOwner===false||['private','admin'].includes(s(event.document?.sharingScope))?[]:[s(property.ownerUID)]),...eligible.map(t=>s(t.userUID))])).filter(uid=>uid&&uid!==user.uid)
     .map(uid=>({uid,role:uid===property.ownerUID?'owner':'tenant',name:uid===property.ownerUID?s(property.ownerName):(()=>{const t=eligible.find(t=>t.userUID===uid);return t?[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '):'';})()}));
   const propertyName=[s(property.buildingName)||s(property.title)||'Property',s(property.unitNumber)].filter(Boolean).join(' — ');
   const address=formatPropertyAddress(property)||'Address not recorded';
@@ -54,18 +54,18 @@ export async function stagePropertyActivity(tx:FirebaseFirestore.Transaction,use
   const eventId=`property360:${event.eventType}:${event.id}`;
   const participant=recipients.length?await stageUserEvent(tx,{actorUID:user.uid,propertyActivity:true,eventType:event.eventType,eventId,
     emailContext:propertyEmailContext(property,[{label:'Requested by',value:requesterName},{label:'Requester role',value:requesterRole},{label:'Submitted by',value:requesterUID!==user.uid?actorName:undefined},{label:'Update',value:event.details},{label:'Recorded',value:now,format:'datetime'}],{status:event.status}),recipients,propertyId:s(property.id),recordId:event.recordId||event.id,templateId:'property-activity',subject:`PropBank — ${event.title}`,title:event.title,
-    bodyHtml:`<p>${escapeHtml(event.title)}. ${escapeHtml(event.details)}</p>`,bodyText:`${event.title}. ${event.details}`,action:{label:'View property activity',path:`/manage-property/${encodeURIComponent(s(property.id))}`}}):{id:'',write:()=>{}};
+    bodyHtml:`<p>${escapeHtml(event.title)}. ${escapeHtml(event.details)}</p>`,bodyText:`${event.title}. ${event.details}`,action:{label:'View property activity',path:event.document?`/attach-documents/${encodeURIComponent(s(property.id))}?document=${encodeURIComponent(s(event.document.id))}`:`/manage-property/${encodeURIComponent(s(property.id))}`}}):{id:'',write:()=>{}};
   if(event.notifyAdmin===false)return {ids:[participant.id].filter(Boolean),write:participant.write};
   const admin=await stageUserEvent(tx,{actorUID:user.uid,propertyActivity:true,eventType:`admin.${event.eventType}`,eventId,
     emailContext:propertyEmailContext(property,[{label:'Requested by',value:requesterName},{label:'Requester role',value:requesterRole},{label:'Submitted by',value:requesterUID!==user.uid?actorName:undefined},{label:'Update',value:event.details},{label:'Recorded',value:now,format:'datetime'}],{status:event.status}),recipients:[{role:'admin',email:process.env.ADMIN_EMAIL}],propertyId:s(property.id),recordId:event.recordId||event.id,templateId:'property-activity-admin',subject:`PropBank — ${event.title}`,title:event.title,
-    bodyHtml:`<p>${escapeHtml(event.title)}. ${escapeHtml(event.details)}</p>`,bodyText:`${event.title}. ${event.details}`,action:{label:'Review property activity',path:`/admin?tab=${event.type==='service_request'?'service-requests':'properties'}&propertyId=${encodeURIComponent(s(property.id))}`}});
+    bodyHtml:`<p>${escapeHtml(event.title)}. ${escapeHtml(event.details)}</p>`,bodyText:`${event.title}. ${event.details}`,action:{label:'Review property activity',path:event.document?`/attach-documents/${encodeURIComponent(s(property.id))}?document=${encodeURIComponent(s(event.document.id))}`:`/admin?tab=${event.type==='service_request'?'service-requests':'properties'}&propertyId=${encodeURIComponent(s(property.id))}`}});
   const id=createHash('sha256').update(eventId).digest('hex'),ref=db.collection(COLLECTIONS.adminNotifications).doc(id),existing=await tx.get(ref);
   return {ids:[participant.id,admin.id].filter(Boolean),write:()=>{
     participant.write();admin.write();
     if(!existing.exists)tx.create(ref,{...event.adminDetails,id,type:event.type,eventType:event.eventType,title:event.title,message,
       propertyId:property.id,propertyTitle:propertyName,propertyAddress:address,ownerId:s(property.ownerUID),userId:requesterUID,
       userName:requesterName,requesterRole,relatedId:event.recordId||event.id,recordId:event.recordId||event.id,status:event.status,actorUID:user.uid,eventId,
-      participantUIDs:recipients.map(r=>r.uid),propertyActivity:true,lifecycle:true,destination:`/admin?tab=${event.type==='service_request'?'service-requests':'properties'}&propertyId=${encodeURIComponent(s(property.id))}`,
+      participantUIDs:recipients.map(r=>r.uid),propertyActivity:true,lifecycle:true,destination:event.document?`/attach-documents/${encodeURIComponent(s(property.id))}?document=${encodeURIComponent(s(event.document.id))}`:`/admin?tab=${event.type==='service_request'?'service-requests':'properties'}&propertyId=${encodeURIComponent(s(property.id))}`,
       isRead:false,readByUIDs:[],emailDeliveryId:admin.deliveryIds[0]||'',emailStatus:process.env.ADMIN_EMAIL?'queued':'unconfigured',timestamp:now,createdAt:now,updatedAt:now});
   }};
 }

@@ -34,3 +34,5 @@ export function inspectionRequestError(status:number, action:'load'|'submit'='lo
  if(status===429)return 'Too many requests. Wait a moment before trying again.';
  return action==='load'?'Inspection history is temporarily unavailable. Please try again.':'The report could not be saved. Your entries are preserved. Please try again.';
 }
+
+export function inspectionReturnPath(propertyId:string,search:string){return new URL('https://propbank.invalid/'+search).searchParams.get('from')==='documents'?`/attach-documents/${encodeURIComponent(propertyId)}`:`/property/${encodeURIComponent(propertyId)}`;}

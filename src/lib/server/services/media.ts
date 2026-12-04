@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import {PRE_LEASED_EVIDENCE,privateLeaseEvidence,requireDocumentAccess} from './document-access';
+import {PRE_LEASED_EVIDENCE,privateLeaseEvidence,checkDocumentAccess as requireDocumentAccess} from './document-access';
 import {publicListing} from '../../listing-policy';
 import 'server-only';
 import {randomUUID} from 'node:crypto';
@@ -92,7 +92,7 @@ export async function saveMediaRecord(collection:string,id:string,data:RecordDat
       const property=await tx.get(db.collection('properties').doc(String(data.propertyId||before.propertyId||'')));
       if(!property.exists)throw new AccessError(403,'Property access required');
       requirePropertyMember(user,filePropertyRelationships(property.data()!));
-      requireDocumentAccess(user,before,property.data()!);requireDocumentAccess(user,data,property.data()!);
+      await requireDocumentAccess(user,before,property.data()!,tx);await requireDocumentAccess(user,data,property.data()!,tx);
       if(privateLeaseEvidence(before,property.data()!))data.accessScope=PRE_LEASED_EVIDENCE;
     }
     const bind=await prepareMediaBindings(tx,user,collection,id,String(data.propertyId||before.propertyId||''),data,before);
@@ -156,7 +156,7 @@ async function canReadBinding(user:AuthenticatedUser,binding:Binding,data:Record
   const propertyId=binding.collection==='properties'?binding.id:String(data.propertyId||'');
   if(propertyId!==binding.propertyId)throw new AccessError(403,'File relationship changed');
   const p=propertyId?await member(user,propertyId):null;
-  if(binding.collection==='documents'&&p)requireDocumentAccess(user,data,p);
+  if(binding.collection==='documents'&&p)await requireDocumentAccess(user,data,p);
   if(binding.collection==='admin_notifications'||binding.collection==='service_requests') {
     const requester=data.userUID||data.userId;
     if(user.role!=='admin'&&user.uid!==p?.ownerUID&&user.uid!==requester)throw new AccessError(403,'Request file access required');
@@ -176,6 +176,20 @@ async function bytesFromBody(body:unknown) {
   if(!body)throw new ApiError(502,'Stored file is empty');
   for await(const chunk of body as AsyncIterable<Uint8Array>){const bytes=Buffer.from(chunk);size+=bytes.length;if(size>maxBytes)throw new ApiError(413,'Stored file exceeds download limit');chunks.push(bytes);}
   return Buffer.concat(chunks);
+}
+/** Finalize new workspace uploads only after checking bytes, not the browser's MIME claim. */
+export async function validateWorkspaceDocumentFile(asset:RecordData){
+  if(asset.bucket!==privateBucket()||asset.key!==`managed/${asset.id}`||Number(asset.size)<=0||Number(asset.size)>5*1024*1024)throw new ApiError(400,'Choose an image or PDF no larger than 5 MB');
+  if(!['application/pdf','image/jpeg','image/png','image/webp','image/gif'].includes(asset.contentType))throw new ApiError(400,'Choose a PDF, JPG, PNG, WebP or GIF document');
+  const object=await getR2Client().send(new GetObjectCommand({Bucket:asset.bucket,Key:asset.key}),{abortSignal:AbortSignal.timeout(30000)});
+  const bytes=await bytesFromBody(object.Body);
+  if(bytes.length!==Number(asset.size)||bytes.length>5*1024*1024)throw new ApiError(400,'File size does not match its upload');
+  if(asset.contentType==='application/pdf'){
+    if(bytes.subarray(0,5).toString()!=='%PDF-')throw new ApiError(400,'The selected file is not a valid PDF');
+  }else{
+    let format:string|undefined;try{format=(await sharp(bytes,{limitInputPixels:40000000}).metadata()).format;}catch{throw new ApiError(400,'The selected image could not be decoded');}
+    if(format!==({'image/jpeg':'jpeg','image/png':'png','image/webp':'webp','image/gif':'gif'} as Record<string,string>)[asset.contentType])throw new ApiError(400,'Image content does not match its file type');
+  }
 }
 async function download(bytes:Buffer,type:string,filename:string,publicImage=false) {
   if(publicImage){
@@ -197,13 +211,13 @@ export async function deliverMedia(request:Request,id:string) {
   if(data.accessScope===PRE_LEASED_EVIDENCE){
     const property=(await getDatabase().collection('properties').doc(String(data.propertyId||'')).get()).data();
     if(!property)throw new AccessError(403,'File access required');
-    authenticatedUser=await mediaUser(request);requireDocumentAccess(authenticatedUser,{accessScope:PRE_LEASED_EVIDENCE},property);
+    authenticatedUser=await mediaUser(request);await requireDocumentAccess(authenticatedUser,{accessScope:PRE_LEASED_EVIDENCE},property);
   }
   for(const item of bindings.filter(item=>item.binding.collection==='documents')){
     if(item.data.propertyId!==item.binding.propertyId)throw new AccessError(403,'File relationship changed');
     const property=(await getDatabase().collection('properties').doc(String(item.data.propertyId)).get()).data();
     if(!property)throw new AccessError(403,'File access required');
-    if(privateLeaseEvidence(item.data,property)){authenticatedUser??=await mediaUser(request);requireDocumentAccess(authenticatedUser,item.data,property);}
+    if(privateLeaseEvidence(item.data,property)||item.data.sharingScope){authenticatedUser??=await mediaUser(request);await requireDocumentAccess(authenticatedUser,item.data,property);}
   }
   // A private reference vetoes public delivery, even when the same asset is also a cover/banner.
   const publicFile=data.privateOnly!==true&&bindings.length>0&&bindings.every(({binding:b,data:p})=>b.collection==='siteSettings'&&b.field==='bannerImages'||b.collection==='properties'&&b.field==='images'&&p.images?.[0]===fileUrl(id)&&published(p));
@@ -278,8 +292,8 @@ export async function deleteDocumentMedia(id:string,documentId:string,user:Authe
     if(a.status==='deleting'&&Number(a.leaseUntil)>Date.now())throw new ApiError(409,'Document cleanup is already running');
     const property=await tx.get(db.collection('properties').doc(d.propertyId));if(!property.exists)throw new AccessError(403,'Property access required');
     requirePropertyMember(user,filePropertyRelationships(property.data()!));
-    requireDocumentAccess(user,d,property.data()!);
-    if(user.role!=='admin'&&user.uid!==d.userId&&user.uid!==property.data()?.ownerUID)throw new AccessError(403,'Document deletion access required');
+    await requireDocumentAccess(user,d,property.data()!,tx);
+    if(user.role!=='admin'&&user.uid!==d.userId)throw new AccessError(403,'Document deletion access required');
     if(mediaId(d.fileUrl)!==id||a.propertyId!==d.propertyId)throw new AccessError(403,'File belongs to another property');
     if((a.bindings||[]).some((b:Binding)=>b.collection!=='admin_notifications'&&(b.collection!=='documents'||b.id!==documentId)))throw new ApiError(409,'File has another active record; resolve references before deleting');
     const notice=stage?await stage(tx,d,property.data()!):()=>{};notice();

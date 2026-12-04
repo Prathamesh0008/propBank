@@ -7,7 +7,7 @@ for(const [event,role,expected] of [
  ['rent.payment_recorded','tenant','/manage-property/P#rent'],
  ['tenancy.rental_terms_updated','owner','/manage-property/P#rent'],
  ['maintenance.updated','requester','/manage-property/P?request=R#maintenance'],
- ['document.uploaded','tenant','/manage-property/P#documents'],
+ ['document.uploaded','tenant','/attach-documents/P?document=R'],
  ['inspection.updated','owner','/manage-property/P#inspection'],
  ['review.created','owner','/manage-property/P#reports'],
  ['visit.updated','requester','/visit-planner?visit=R'],

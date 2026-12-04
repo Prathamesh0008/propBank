@@ -3,7 +3,7 @@ import {propertyEmailContext} from '@/lib/email-design';
 import {formatDisplayMonth} from '@/lib/date-format';
 import {documentPage,memberPropertyPage,validId} from '../query-pages';
 import {rentForBillingPeriod,localRentDate} from '@/lib/rent-resolution';
-import {privateLeaseEvidence,canReadLeaseEvidence} from './document-access';
+import {checkDocumentAccess,privateLeaseEvidence,canReadLeaseEvidence} from './document-access';
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {getDatabase,COLLECTIONS} from '../firestore';
@@ -43,7 +43,7 @@ export async function propertyHub(request:Request){
   const role=user.role==='admin'?'admin':p.ownerUID===user.uid?'owner':'tenant';
   const [boundDocuments,inspections,allRequests,allVisits,allOffers]=id?await Promise.all(collections.map(async collection=>{if(collection===COLLECTIONS.documents&&!canReadLeaseEvidence(user,p)&&p.listingType==='pre_leased'){activityPages[collection]=null;truncated=true;return [] as RecordData[];}const page=await documentPage(getDatabase().collection(collection).where('propertyId','==',p.id),50,activityCollection===collection?activityCursor:'');activityPages[collection]=collection===COLLECTIONS.documents&&!canReadLeaseEvidence(user,p)?null:page.nextCursor;if(collection===COLLECTIONS.documents&&!canReadLeaseEvidence(user,p))truncated=true;if(page.nextCursor||activityCollection===collection&&activityCursor)truncated=true;return page.docs.map(doc=>({...doc.data(),id:doc.id} as RecordData));})):related!.map(group=>group.get(String(p.id))||[]);
   const complete=(collection:string)=>collection===COLLECTIONS.documents&&!canReadLeaseEvidence(user,p)?false:id?!activityPages[collection]&&!(activityCollection===collection&&activityCursor):!related![collections.indexOf(collection as typeof collections[number])].partial;
-  const documents=boundDocuments.filter(d=>!privateLeaseEvidence(d,p)||canReadLeaseEvidence(user,p));
+  const documents:RecordData[]=[];for(const document of boundDocuments){try{await checkDocumentAccess(user,document,p);documents.push(document);}catch(error){if(!(error instanceof AccessError))throw error;}}
   const requests=allRequests.filter(r=>role!=='tenant'||r.userUID===user.uid);
   const visits=allVisits.filter(v=>role!=='tenant'||v.userId===user.uid);
   const offers=allOffers.filter(n=>user.role==='admin'||[n.ownerUID,n.customerUID,n.brokerUID].includes(user.uid));

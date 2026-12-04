@@ -1,8 +1,8 @@
-/* Scoped PropBank Mineral & Oxide workspace. No global cascade or hero dependency. */
+/* Scoped PropBank Documents workspace. */
 .workspace {
-  --pw-ink: #242b28; --pw-muted: #565c56; --pw-rule: #d9d5ca;
-  --pw-clay: #a25c42; --pw-chalk: #f8f6f0;
-  font-family: var(--font-manrope), Manrope, sans-serif;
+  --pw-ink: #0b1d39; --pw-muted: #627084; --pw-rule: #e5dccb;
+  --pw-clay: #c89432; --pw-chalk: #faf7f1;
+  font-family: var(--pb-ui), Manrope, sans-serif;
   color: var(--pw-ink);
   min-width: 0;
 }
@@ -30,3 +30,10 @@
 .documentRow h3 { font-size: 1.15rem; font-weight: 600; }
 .documentRow p { line-height: 1.65; }
 .documentRow button { white-space: normal; height: auto; }
+
+.toolbar{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:18px}.toolbar label{min-width:0;flex:1 1 180px;font-size:13px}.toolbar select{width:100%;min-height:40px;border:1px solid #ddd6c9;border-radius:6px;padding:6px;background:#fff}
+.rowActions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.workspace :is(h3,p,span){overflow-wrap:anywhere}.workspace [role=dialog]{max-width:calc(100vw - 24px)}
+@media(max-width:650px){.documentRow>div>div{flex-direction:column;gap:12px}.rowActions{width:100%}.rowActions button{min-height:44px}.workspace :is(input,select){min-width:0;font-size:16px}.panel>div>div{flex-wrap:wrap;gap:12px}}
+
+.workspaceActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}.workspaceActions button{min-height:42px}
+@media(max-width:650px){.workspaceActions{width:100%;justify-content:flex-start}.workspaceActions button{flex:1 1 180px;min-height:44px}}

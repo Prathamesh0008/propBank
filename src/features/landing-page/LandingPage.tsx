@@ -66,7 +66,7 @@ const LandingPage = () => {
         setSearchQuery(selection.location);
         setSelectedCategories(selection.category ? [selection.category] : []);
         setSelectedProjectCondition(selection.condition);
-        setBudgetRange({min:selection.minPrice,max:0,maxSet:false});
+        setBudgetRange({min:selection.minPrice,max:selection.maxPrice??0,maxSet:selection.maxPrice!==undefined});
         // The existing landing search effect applies the new filters after this batch.
         document.getElementById("featured-properties")?.scrollIntoView({ block: "start" });
       }} />

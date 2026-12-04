@@ -816,13 +816,6 @@ const ManageProperty = () => {
                                             <Wrench className="h-4 w-4 mr-2" />
                                             Request Services
                                           </DropdownMenuItem>
-                                          <DropdownMenuItem onClick={() => navigate(`/inspection-report/${property.id}`)}>
-                                            <FileText className="h-4 w-4 mr-2" />
-                                            Inspection Report
-                                          </DropdownMenuItem>
-                                          <DropdownMenuItem onClick={() => navigate(`/attach-documents/${property.id}?type=tds_report`)}>
-                                            <FileText className="h-4 w-4 mr-2" />TDS Updation Report
-                                          </DropdownMenuItem>
                                           <DropdownMenuItem disabled={!property.tenants?.some((tenant:any)=>tenant.isActive===true)} onClick={() => navigate(`/review/${property.id}`)}>
                                             <Star className="h-4 w-4 mr-2" />
                                             Review
@@ -838,7 +831,7 @@ const ManageProperty = () => {
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem onClick={() => navigate(`/attach-documents/${property.id}`)}>
                                             <Paperclip className="h-4 w-4 mr-2" />
-                                            Attach Documents
+                                            Documents
                                           </DropdownMenuItem>
                                           <DropdownMenuItem disabled={!hasEligibleAgreement(property)} onClick={() => navigate(`/renew-agreement/${property.id}`)}>
                                             <RefreshCw className="h-4 w-4 mr-2" />
@@ -1029,19 +1022,7 @@ const ManageProperty = () => {
                                             <Wrench className="h-4 w-4 mr-2" />
                                             Request Services
                                           </DropdownMenuItem>
-                                          <DropdownMenuItem onClick={() => navigate(`/inspection-report/${property.id}`)}>
-                                            <FileText className="h-4 w-4 mr-2" />
-                                            Inspection Report
-                                          </DropdownMenuItem>
-                                          {property.createdAs==='tenant'&&(!property.ownershipVerification||property.ownershipVerification==='pending')&&(
-                                            <DropdownMenuItem onClick={()=>navigate(`/attach-documents/${property.id}?supporting=1`)}>
-                                              <Paperclip className="h-4 w-4 mr-2" />
-                                              Upload Supporting Documents
-                                            </DropdownMenuItem>
-                                          )}
-                                          <DropdownMenuItem onClick={() => navigate(`/attach-documents/${property.id}?type=tds_report`)}>
-                                            <FileText className="h-4 w-4 mr-2" />TDS Updation Report
-                                          </DropdownMenuItem>
+                                          <DropdownMenuItem onClick={() => navigate(`/attach-documents/${property.id}`)}><Paperclip className="h-4 w-4 mr-2" />Documents</DropdownMenuItem>
                                           <DropdownMenuItem disabled={!property.tenants?.some((tenant:any)=>tenant.isActive===true)} onClick={() => navigate(`/review/${property.id}`)}>
                                             <Star className="h-4 w-4 mr-2" />
                                             Review

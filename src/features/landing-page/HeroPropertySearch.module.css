@@ -37,9 +37,22 @@
 .section.embedded{padding:0;margin:0;z-index:auto}
 .embedded .shell{max-width:none}
 .embedded .tab,.embedded .activeTab{min-width:0;flex:1;padding-inline:12px}
-.embedded .panel{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 0;padding:18px 12px;box-shadow:none}
+.embedded .panel{grid-template-columns:minmax(0,35fr) minmax(0,65fr);gap:16px 0;padding:18px 12px;box-shadow:none}
 .embedded .field,.embedded .field:first-child{padding-inline:10px;gap:8px}
 .embedded .field:first-child{grid-column:1 / -1;padding-bottom:14px;border-right:0;border-bottom:1px solid #e6e1d6}
 .embedded .field:nth-child(2){border-right:1px solid #e6e1d6}
 .embedded .submit{grid-column:1 / -1;width:100%;margin-top:0;padding-inline:12px}
 @media(max-width:767px){.embedded .panel{grid-template-columns:minmax(0,1fr);gap:0;padding:8px 16px 16px}.embedded .field,.embedded .field:first-child,.embedded .field:nth-child(2){padding:14px 0;border-right:0;border-bottom:1px solid #e6e1d6}.embedded .submit{margin-top:16px}}
+
+/* Two native price selectors within the existing price field. */
+.priceRange{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.priceRange>div{min-width:0}
+.priceRange label{overflow-wrap:anywhere}
+.priceError{grid-column:1 / -1;color:#a32d27;font-size:12px;line-height:1.4;margin:0}
+.priceField{align-items:flex-start}
+.priceField>svg{margin-top:20px}
+
+/* Inline custom amounts share the existing price controls, without a popup. */
+.priceRange .customPrice{width:100%;min-width:0;margin-top:6px;padding:5px 6px;min-height:36px;border:1px solid #e5dccb;border-radius:4px;background:#faf7f1}
+.priceRange .customPrice[aria-invalid=true]{border-color:#a32d27}
+@media(max-width:767px){.priceRange .customPrice{font-size:16px;min-height:40px}}

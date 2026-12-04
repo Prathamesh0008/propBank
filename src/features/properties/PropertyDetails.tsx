@@ -545,6 +545,7 @@ const PropertyDetails = () => {
             </div>
 
             <div className="pt-4 flex flex-wrap gap-4">
+              {user&&["owner","tenant","admin"].includes(property.userRole||"")&&<Button variant="outline" onClick={()=>navigate(`/attach-documents/${propertyId}`)}>Documents</Button>}
               {isTenant && (
                 <Button
                   variant="destructive"

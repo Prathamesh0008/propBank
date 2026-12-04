@@ -20,14 +20,14 @@ export function validateSupportingDocuments(files:File[]):string {
   return '';
 }
 
-export async function uploadSupportingDocument(propertyId:string,file:File,documentType:SupportingDocumentType,idempotencyKey:string) {
+export async function uploadSupportingDocument(propertyId:string,file:File,documentType:SupportingDocumentType,idempotencyKey:string,sharing?:{sharingScope:string;tenancyId:string;documentName?:string;description?:string}) {
   const form=new FormData();form.set('document',file);form.set('propertyId',propertyId);form.set('docType',documentType);
   const upload=await apiFetch('/api/upload/document',{method:'POST',body:form});
   const staged=await upload.json().catch(()=>null) as {success?:boolean;message?:string;url?:string}|null;
   if(!upload.ok||!staged?.success||!staged.url)throw new Error(staged?.message||'The file could not be uploaded. Please retry.');
   const response=await apiFetch('/api/documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
     propertyId,documentName:file.name.slice(0,150),documentType,fileUrl:staged.url,
-    description:'Privately submitted property evidence; verification requires separate review.',idempotencyKey,
+    description:'Privately submitted property evidence; verification requires separate review.',idempotencyKey,...sharing,
   })});
   const result=await response.json().catch(()=>null) as {success?:boolean;message?:string;document?:unknown}|null;
   if(!response.ok||!result?.success){

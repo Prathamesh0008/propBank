@@ -13,9 +13,9 @@ async function upload(a,type='tds_report',uid='tenant',key='document-request-key
  return {res,document:(await res.clone().json()).document};
 }
 
-test('all twelve Property 360 actions map to real protected pages; renewal/termination are eligibility gated',()=>{
+test('retained Property 360 actions and document workflows map to real protected pages; renewal/termination are eligibility gated',()=>{
  const source=fs.readFileSync('src/features/properties/ManageProperty.tsx','utf8');
- for(const label of ['View Details','Edit Property','Add Tenant Info','Request Services','Inspection Report','TDS Updation Report','Review','Legal Services','Other Related Services','Attach Documents','Go for Renewal','Terminate Agreement'])assert.ok(source.includes(label),label);
+ for(const label of ['View Details','Edit Property','Add Tenant Info','Request Services','Review','Legal Services','Other Related Services','Documents','Go for Renewal','Terminate Agreement'])assert.ok(source.includes(label),label);
  for(const page of ['add-tenant','request-services','inspection-report','review','legal-services','other-services','attach-documents','renew-agreement','terminate-agreement'])assert.ok(fs.existsSync(`src/app/(protected)/${page}/[propertyId]/page.tsx`),page);
  assert.match(source,/disabled=\{!hasEligibleAgreement\(property\)\} onClick=\{\(\) => navigate\(`\/renew-agreement/);
  const attachment=fs.readFileSync('src/features/services/AttachDocuments.tsx','utf8');assert.ok(!attachment.includes('admin/notifications'));assert.match(attachment,/idempotencyKey:documentRequestKey/);

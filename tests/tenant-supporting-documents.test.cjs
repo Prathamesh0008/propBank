@@ -28,6 +28,6 @@ test('tenant intake and pending verification UI expose supporting uploads withou
  const intake=fs.readFileSync('src/features/properties/TenantPropertyForm.tsx','utf8'),hub=fs.readFileSync('src/features/properties/PropertyHub.tsx','utf8'),admin=fs.readFileSync('src/features/admin/OwnerVerification.tsx','utf8');
  assert.match(intake,/Property Supporting Documents/);assert.match(intake,/uploadSupportingDocument/);assert.ok(intake.indexOf("apiFetch('/api/properties'")<intake.indexOf('uploadSupportingDocument(propertyId'));
  assert.match(hub,/Documents submitted — Awaiting review/);assert.match(hub,/Upload Supporting Documents/);assert.match(hub,/!p\.ownershipVerification \|\| p\.ownershipVerification === "pending"/);
- const manage=fs.readFileSync('src/features/properties/ManageProperty.tsx','utf8');assert.match(manage,/DropdownMenuItem[\s\S]{0,300}Upload Supporting Documents/);assert.match(manage,/!property\.ownershipVerification\|\|property\.ownershipVerification==='pending'/);
+ const manage=fs.readFileSync('src/features/properties/ManageProperty.tsx','utf8');assert.match(manage,/DropdownMenuItem[\s\S]{0,300}Documents/);assert.doesNotMatch(manage,/Upload Supporting Documents/);
  assert.match(admin,/evidenceDocuments/);assert.match(admin,/Select reviewed evidence/);
 });
