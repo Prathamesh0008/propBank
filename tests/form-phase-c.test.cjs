@@ -30,3 +30,5 @@ test('visit title and detail lengths are enforced by the API',async()=>{
  assert.equal((await api.POST(request('/visits','other','POST',{title:'x'.repeat(121),description:'Details',visitDate:'2035-01-01T10:00:00Z'}))).status,400);
  assert.equal((await api.POST(request('/visits','other','POST',{title:'General reminder',description:'x'.repeat(1001),visitDate:'2035-01-01T10:00:00Z'}))).status,400);
 });
+
+test('general enquiry rejects an elapsed callback time today before any records are written',async()=>{const app=isolated({users,properties}),api=route(app,'admin/notifications');const today=app.load('@/lib/form-validation').indiaCalendarDate();const body={type:'general_inquiry',inquiryType:'rent',propertyType:'residential',userName:'Synthetic Guest',userEmail:'guest@test.invalid',userPhone:'9999999999',requestVisit:true,visitDate:today,visitTime:'12:00 AM'};const response=await api.POST(request('/admin/notifications',null,'POST',body));assert.equal(response.status,400);assert.equal(Object.keys(app.state.admin_notifications||{}).length,0);assert.equal(Object.keys(app.state.visits||{}).length,0);});

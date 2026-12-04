@@ -19,7 +19,7 @@ import { bestEffort, escapeHtml } from './property-effects';
 import {brandedEmail,dispatchEmailOutbox,stageUserEvent,dispatchNotificationIntents,type TransactionalEmailEvent} from './transactional-email';
 import { inquiryMailEvent } from './group2-mail';
 import { indianMobile } from '../../indian-phone';
-import { indiaCalendarDate } from '../../form-validation';
+import { indiaCalendarDate, indiaLocalDateTime } from '../../form-validation';
 const collection=()=>getDatabase().collection(COLLECTIONS.adminNotifications);
 export async function createNotification(input:RecordData,actor?:AuthenticatedUser) {
   const req=model('CreateAdminNotificationRequest',input);const now=new Date();
@@ -55,6 +55,11 @@ export async function postNotification(request:Request) {
     if(s(req.message).length>4000||s(req.title).length>200)throw new ApiError(400,'Enquiry details exceed the allowed size');
     if(!['buy','rent','sell'].includes(s(req.inquiryType))||!['residential','commercial','industrial'].includes(s(req.propertyType))||!s(req.userName).trim()||s(req.userName).length>100||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s(req.userEmail))||s(req.userEmail).length>320)throw new ApiError(400,'Valid inquiry type, property type, name, email and phone are required');
     if(req.requestVisit&&(!/^\d{4}-\d{2}-\d{2}$/.test(s(req.visitDate))||!parseRFC3339(`${s(req.visitDate)}T00:00:00Z`)||s(req.visitDate)<indiaCalendarDate()||! /^(?:0[1-9]|1[0-2]):[0-5]\d (?:AM|PM)$/.test(s(req.visitTime))))throw new ApiError(400,'Valid future preferred date and time are required');
+    if(req.requestVisit){
+      const [clock,period]=s(req.visitTime).split(' '),[hour,minute]=clock.split(':').map(Number);
+      const callback=indiaLocalDateTime(s(req.visitDate),`${String(hour%12+(period==='PM'?12:0)).padStart(2,'0')}:${String(minute).padStart(2,'0')}`);
+      if(!callback||callback.getTime()<=Date.now())throw new ApiError(400,'Choose a future callback date and time in India');
+    }
   }
   for(const key of ['ownerId','ownerName','ownerEmail','ownerPhone','ownerRole','tenantName','tenantEmail','tenantPhone','buyers','adminRemarks'])req[key]='';
   req.isRead=false;req.priority='medium';req.timestamp=new Date().toISOString();

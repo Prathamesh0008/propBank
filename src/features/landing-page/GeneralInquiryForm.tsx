@@ -6,7 +6,7 @@ import {formatDisplayDate} from '@/lib/date-format';
 
 import { apiFetch } from '@/lib/api-client';
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { DatePicker } from "@/ui/date-picker";
@@ -31,6 +31,7 @@ interface GeneralInquiryFormProps {
 
 const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false, compact = false, alwaysShowCallback = false }: GeneralInquiryFormProps) => {
   const { toast } = useToast();
+  const submission=useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors,setErrors]=useState<Record<string,string>>({});
 
@@ -58,6 +59,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(submission.current)return;
     const submittedForm=e.currentTarget as HTMLFormElement;
 
     const nextErrors:Record<string,string>={};
@@ -80,7 +82,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
     }
     setErrors(nextErrors);if(Object.keys(nextErrors).length){scheduleFormFeedback(submittedForm);return;}
 
-    setIsSubmitting(true);
+    submission.current=true;setIsSubmitting(true);
 
     try {
       const currentUser = auth.currentUser;
@@ -152,7 +154,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
       if(error instanceof FormRequestError&&error.kind==='validation'&&submittedForm)showFieldErrors(submittedForm,error.fields);
       toast({title:error instanceof FormRequestError&&error.status===429?'Please wait':'Error',description:error instanceof FormRequestError?error.message:'Failed to submit inquiry. Please try again.',variant:'destructive'});
     } finally {
-      setIsSubmitting(false);
+      submission.current=false;setIsSubmitting(false);
     }
   };
 
