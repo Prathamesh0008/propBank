@@ -1,3 +1,4 @@
+import {RENEWAL_CONSENT_ACTIONS,renewalConsent,renewalParties,requireRenewalPermission} from './renewal-consent';
 import {propertyEmailContext} from '@/lib/email-design';
 import {hasEligibleAgreement} from '@/lib/agreement-eligibility';
 import {formatPropertyAddress} from '@/lib/property-address';
@@ -38,6 +39,7 @@ function readTerms(value:unknown):RecordData {
     result[key]=val;
   }
   if(result.monthlyRent&&(!Number.isFinite(Number(result.monthlyRent))||Number(result.monthlyRent)<=0))throw new ApiError(400,'Positive monthly rent required');
+  if(result.securityDeposit&&!validPropertyMoney(result.securityDeposit,false))throw new ApiError(400,'securityDeposit: enter a finite non-negative amount');
   if(result.paymentDueDate&&(!/^\d{1,2}$/.test(s(result.paymentDueDate))||Number(result.paymentDueDate)<1||Number(result.paymentDueDate)>31))throw new ApiError(400,'Payment due day must be 1–31');
   if(result.maintenanceToBePaidBy&&!['owner','tenant','shared'].includes(s(result.maintenanceToBePaidBy)))throw new ApiError(400,'Invalid maintenance payer');
   if(result.agreementStartDate)date(result.agreementStartDate);
@@ -49,9 +51,10 @@ async function agreement(request:Request,renew:boolean,tenantRequest:boolean) {
   const user=await identity(request,true);
   let req:RecordData;
   try{req=await readObject(request,512000);}catch{throw new ApiError(400,'Invalid request body');}
-  for(const key of ['propertyId','action','noticePeriod','noticeStartDate','terminationDate','requestId'])if(key in req&&typeof req[key]!=='string')throw new ApiError(400,'Invalid agreement request field');
+  for(const key of ['propertyId','action','noticePeriod','noticeStartDate','terminationDate','requestId','tenancyId'])if(key in req&&typeof req[key]!=='string')throw new ApiError(400,'Invalid agreement request field');
   const id=s(req.propertyId);
   if(!id||id.includes('/'))throw new ApiError(400,'Property ID required');
+  if(renew&&RENEWAL_CONSENT_ACTIONS.includes(s(req.action)))return renewalConsent(user,req);
   if('inventory' in req&&(!renew||tenantRequest||req.action!=='request'))throw new ApiError(403,'Only owner renewal proposals may include inventory');
   if('rentSchedule'in req)throw new ApiError(400,'rentSchedule: submit the proposed schedule inside terms');
   if(req.terms!=null&&!isRecord(req.terms))throw new ApiError(400,'Terms must be an object');
@@ -73,7 +76,12 @@ async function agreement(request:Request,renew:boolean,tenantRequest:boolean) {
     before=property;
     const active=entries(property.tenants).filter(t=>t.isActive===true);
     const relationships=active.length?active:[{email:s(property.tenantEmail),isActive:property.rentalStatus==='rented'}];
-    if(tenantRequest) {
+    if(renew){
+      if(!tenantRequest&&property.ownerUID!==user.uid&&user.role!=='admin')throw new ApiError(403,'Only the owner or administrator may use this action');
+      if(tenantRequest&&!active.some(t=>t.userUID===user.uid))throw new ApiError(403,'Active tenant relationship required');
+      tenant=await renewalParties(tx,{...property,id},id,user,s(req.tenancyId)||s(property.agreementRequest?.tenancyId));
+      if(tenantRequest&&tenant.userUID!==user.uid)throw new ApiError(403,'Active tenant relationship required');
+    } else if(tenantRequest) {
       if(!isPropertyTenant(user,{tenants:relationships as Parameters<typeof isPropertyTenant>[1]['tenants']}))throw new ApiError(403,'Active tenant relationship required');
       tenant=active.find(t=>t.userUID===user.uid||!t.userUID&&s(t.email).toLowerCase()===user.token.email?.toLowerCase())||{};
     } else {
@@ -85,6 +93,7 @@ async function agreement(request:Request,renew:boolean,tenantRequest:boolean) {
     const history=Array.isArray(property.agreementHistory)?property.agreementHistory:[];
     if(history.length>=500)throw new ApiError(409,'Agreement history limit reached');
     const current=isRecord(property.agreementRequest)?property.agreementRequest:null;
+    if(renew&&action!=='reject')requireRenewalPermission({...property,id},tenant,current||{},req.requestId);
     if(req.requestId&&req.requestId!==current?.id)throw new ApiError(409,'Agreement request changed');
     if(req.expectedRentTermsVersion!==undefined&&req.expectedRentTermsVersion!==Number(property.rentTermsVersion||0))throw new ApiError(409,'Rental terms changed; refresh the renewal');
     const updates:RecordData={updatedAt:now};
@@ -93,7 +102,8 @@ async function agreement(request:Request,renew:boolean,tenantRequest:boolean) {
     if(renew) {
       if(property.rentalStatus!=='rented')throw new ApiError(409,'Active rental required for renewal');
       if(['approve','complete','reject'].includes(action)) {
-        if(!current||current.kind!=='renewal'||current.status!=='pending'||!req.requestId)throw new ApiError(409,'Pending renewal request ID required');
+        if(!current||current.kind!=='renewal'||current.status!=='pending'||!req.requestId||action!=='reject'&&current.phase!=='proposal')throw new ApiError(409,'Pending renewal request ID required');
+        if(action==='reject'&&current.consentStatus&&current.phase!=='proposal')throw new ApiError(409,'Only the intended counterpart may decide preliminary consent');
         if(action!=='reject'&&Object.keys(proposed).length)throw new ApiError(400,'Approval must not include edited renewal terms');
         if(action==='reject')updates.agreementRequest={...current,status:'rejected',resolvedAt:now,resolvedBy:user.uid};
         else {
@@ -120,15 +130,15 @@ async function agreement(request:Request,renew:boolean,tenantRequest:boolean) {
           event={...event,terms:values,rentSchedule:newSchedule,previousRentSchedule:property.rentSchedule||[],previousRentContract:rentSnapshot(property),inventoryProposal:current.inventoryProposal||null};
         }
       } else {
-        if(current?.status==='pending'&&current.kind==='renewal'&&current.requestedBy===user.uid){if(Object.entries(proposed).some(([key,value])=>current.terms?.[key]!==value)||proposedSchedule!==undefined&&JSON.stringify(current.rentSchedule)!==JSON.stringify(proposedSchedule))throw new ApiError(409,'A different renewal proposal is already pending; reject it before editing');changed=false;return property;}
-        if(current?.status==='pending')throw new ApiError(409,'Resolve the pending agreement request first');
+        if(current?.status==='pending'&&current.kind==='renewal'&&(current.proposedBy||current.requestedBy)===user.uid&&current.phase==='proposal'){if(Object.entries(proposed).some(([key,value])=>current.terms?.[key]!==value)||proposedSchedule!==undefined&&JSON.stringify(current.rentSchedule)!==JSON.stringify(proposedSchedule))throw new ApiError(409,'A different renewal proposal is already pending; reject it before editing');changed=false;return property;}
+        if(current?.status==='pending'&&current.phase!=='preparation')throw new ApiError(409,'Resolve the pending agreement request first');
         const nextTerms={...snapshotTerms,...proposed};
         if(!rentDate(nextTerms.agreementStartDate)||!rentDate(nextTerms.agreementEndDate))throw new ApiError(400,'Renewal start and end dates are required');
         if(rentDate(property.agreementEndDate)&&rentDate(nextTerms.agreementStartDate)<=rentDate(property.agreementEndDate))throw new ApiError(400,'Renewal must start after the current agreement ends');
         for(const key of ['escalationPercentage','escalationAmount'])if(nextTerms[key]&&!validPropertyMoney(nextTerms[key],false))throw new ApiError(400,`${key}: enter a finite non-negative decimal`);
         const schedule=proposedSchedule===undefined?buildRenewalSchedule(nextTerms):proposedSchedule;
         try{validatePropertyRentSchedule({...nextTerms,rentSchedule:schedule,rentScheduleVersion:2});}catch(error){throw new ApiError(400,error instanceof Error?error.message:'Invalid renewal schedule');}
-        updates.agreementRequest={id:randomUUID(),kind:'renewal',status:'pending',requestedBy:user.uid,requestedAt:now,terms:nextTerms,rentSchedule:schedule,baseRentTermsVersion:Number(property.rentTermsVersion||0),baseTenancyRevision:Number(property.tenancyRevision||0),baseAgreementStatus:s(property.agreementStatus)};
+        updates.agreementRequest={...current,id:current!.id,kind:'renewal',status:'pending',phase:'proposal',proposedBy:user.uid,submittedAt:now,terms:nextTerms,rentSchedule:schedule,baseRentTermsVersion:Number(property.rentTermsVersion||0),baseTenancyRevision:Number(property.tenancyRevision||0),baseAgreementStatus:s(property.agreementStatus)};
         if('inventory' in req){
           const selected=active.find(t=>t.id===req.inventoryTenantId);
           if(!selected||!Number.isInteger(req.expectedInventoryVersion)||Number((selected.agreementInventory as RecordData|undefined)?.version||0)!==req.expectedInventoryVersion)throw new ApiError(409,'Select the current tenancy inventory version');
@@ -170,7 +180,7 @@ async function agreement(request:Request,renew:boolean,tenantRequest:boolean) {
     const inventoryProposalRequest=isRecord(updates.agreementRequest)&&isRecord(updates.agreementRequest.inventoryProposal)?updates.agreementRequest.inventoryProposal:null;
     if(renew&&action!=='reject'&&inventoryProposalRequest){const linked=tenantDocs.docs.find(doc=>doc.id===inventoryProposalRequest.tenantId);if(!linked||linked.data().ownerUID!==property.ownerUID||Number(linked.data().agreementInventory?.version||0)!==inventoryProposalRequest.expectedVersion)throw new ApiError(409,'Tenancy inventory relationship changed');}
     const confirmed=(tenantDocs.docs.length?tenantDocs.docs.map(doc=>doc.data()):active).filter(t=>t.isActive===true&&t.linkConfirmationRequired!==true&&t.userUID&&(!t.ownerUID||t.ownerUID===property.ownerUID)&&(!tenantRequest||t.userUID===user.uid));
-    const lifecycle=renew?await stageAdminLifecycle(tx,[{property,participantUIDs:[s(property.ownerUID),...confirmed.map(t=>s(t.userUID))],type:renew?(action==='request'?'agreement_renewal_submitted':['approve','complete'].includes(action)?'agreement_renewed':'agreement_renewal_rejected'):updates.agreementStatus==='terminated'?'agreement_terminated':tenantRequest?'agreement_termination_submitted':action==='reject'?'agreement_termination_rejected':'agreement_notice_served',propertyId:id,tenantId:s(tenant.id),actorUID:user.uid,eventId:`agreement:${id}:${s(event.id)}`,title:renew?'Agreement renewal activity':'Agreement termination activity',message:renew?`Renewal ${action} was committed.`:`Agreement ${s(updates.agreementStatus)||action} was committed.`}]):{events:[] as TransactionalEmailEvent[],write:()=>{}};lifecycleEmails=lifecycle.events;
+    const lifecycle=renew?await stageAdminLifecycle(tx,[{property,participantUIDs:[s(property.ownerUID),...confirmed.map(t=>s(t.userUID))],type:renew?(action==='request'?'agreement_renewal_submitted':['approve','complete'].includes(action)?'agreement_renewed':'agreement_renewal_rejected'):updates.agreementStatus==='terminated'?'agreement_terminated':tenantRequest?'agreement_termination_submitted':action==='reject'?'agreement_termination_rejected':'agreement_notice_served',propertyId:id,tenantId:s(tenant.id),actorUID:user.uid,eventId:`agreement:${id}:${s(event.id)}`,destination:renew?`/renew-agreement/${encodeURIComponent(id)}?request=${encodeURIComponent(s((updates.agreementRequest as RecordData)?.id)||s(current?.id))}`:undefined,title:renew?'Agreement renewal activity':'Agreement termination activity',message:renew?`Renewal ${action} was committed.`:`Agreement ${s(updates.agreementStatus)||action} was committed.`}]):{events:[] as TransactionalEmailEvent[],write:()=>{}};lifecycleEmails=lifecycle.events;
     const eventId=`${id}:${history.length+1}:${renew?'renewal':'termination'}:${action}`;
 
     const displayedTerms=isRecord(updates.agreementRequest)&&isRecord(updates.agreementRequest.terms)?updates.agreementRequest.terms:property;

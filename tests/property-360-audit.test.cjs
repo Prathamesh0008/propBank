@@ -1,3 +1,4 @@
+const {renewalRequest,beginRenewal}=require('./fixtures/renewal-consent.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {isolated,users,properties,request,route,context}=require('./fixtures/native-server.cjs');
 const p=()=>({...structuredClone(properties.P),buildingName:'Cedar Court',unitNumber:'204',monthlyRent:'35000',securityDeposit:'50000',agreementStartDate:'2030-01-01',agreementEndDate:'2030-12-31',agreementStatus:'active',moderationStatus:'approved'});
@@ -111,10 +112,10 @@ test('Go for Renewal / Terminate reject unoccupied registrations; expired active
  }
  const a=app();assert.equal(a.load('@/lib/agreement-eligibility').hasEligibleAgreement({...p(),agreementStatus:'expired'}),true);
 });
-test('renewal proposal preserves active terms, notifies all confirmed affected tenants and stages one admin email',async()=>{
+test('property-level renewal rejects ambiguous tenant parties without changing agreements or notifying them',async()=>{
  const second={...p().tenants[0],id:'U',userUID:'other',email:users.other.email},a=app({properties:{P:{...p(),tenants:[...p().tenants,second]}},tenants:{T:{...p().tenants[0],propertyId:'P',ownerUID:'owner'},U:{...second,propertyId:'P',ownerUID:'owner'}}});
- const res=await route(a,'agreements/renew').POST(request('/agreements/renew','owner','POST',{propertyId:'P',action:'request',terms:{monthlyRent:'40000',agreementStartDate:'2031-01-01',agreementEndDate:'2031-12-31',agreementPeriod:'12'}}));
- assert.equal(res.status,200,await res.clone().text());assert.equal(a.state.properties.P.monthlyRent,'35000');assert.equal(a.state.properties.P.agreementStartDate,'2030-01-01');assert.ok(mail(a).some(e=>e.recipientUID==='tenant'));assert.ok(mail(a).some(e=>e.recipientUID==='other'));assert.equal(mail(a).filter(e=>e.recipientRole==='admin').length,1);
+ const res=await route(a,'agreements/renew').POST(await renewalRequest(a,request('/agreements/renew','owner','POST',{propertyId:'P',action:'request',terms:{monthlyRent:'40000',agreementStartDate:'2031-01-01',agreementEndDate:'2031-12-31',agreementPeriod:'12'}})));
+ assert.equal(res.status,409,await res.clone().text());assert.equal(a.state.properties.P.monthlyRent,'35000');assert.equal(a.state.properties.P.agreementStartDate,'2030-01-01');assert.equal(mail(a).length,0);assert.equal(a.state.properties.P.agreementRequest,undefined);
 });
 test('termination synchronizes canonical tenants atomically and creates one admin notice; repeats are no-ops',async()=>{
  const a=app(),endpoint=route(a,'agreements/terminate');assert.equal((await endpoint.POST(request('/agreements/terminate','owner','POST',{propertyId:'P',action:'terminate'}))).status,200);

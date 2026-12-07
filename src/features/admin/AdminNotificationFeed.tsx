@@ -40,6 +40,7 @@ export default function AdminNotificationFeed({onUnreadCount,onViewProperty,stat
   // Feed destinations are existing admin workflows; never follow external URLs.
   if(notice.destination?.startsWith('/admin?tab=properties'))onViewProperty(notice.propertyId);
   else if(notice.destination==='/admin'||notice.destination?.startsWith('/admin?'))window.location.assign(notice.destination);
+  else if(/^\/renew-agreement\/[A-Za-z0-9%_-]+\?request=[A-Za-z0-9%_-]+$/.test(notice.destination||''))window.location.assign(notice.destination!);
  }
  return <section className={styles.section} aria-label="Admin notifications">
   <div className={styles.toolbar}><div><p className={styles.eyebrow}>PROPERTY ACTIVITY</p><h2>Admin Notifications</h2></div><span className={styles.count}>{query.data?.unreadCount??'...'} unread</span><Button variant="outline" disabled={busy||!query.data?.unreadCount} onClick={()=>void read()}>Mark all as read</Button><Button variant="ghost" disabled={busy||query.isFetching} onClick={()=>void query.refetch()}>Refresh</Button></div>

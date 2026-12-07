@@ -12,11 +12,12 @@ export function validatedEmailPath(value:unknown):string {
  if(value.startsWith('/auth?')){try{const u=new URL(value,'https://propbank.invalid');const next=safeAuthNext(u.searchParams.get('next'));return u.pathname==='/auth'&&u.searchParams.get('mode')==='register'&&next&&validatedEmailPath(next)?'/auth?mode=register&next='+encodeURIComponent(next):'';}catch{return '';}}
  try{const url=new URL(value,'https://propbank.invalid');if([...url.searchParams.keys()].some(key=>/^(token|code|secret|password|email|uid|api_key)$/i.test(key)))return '';}catch{return '';}
  if(/%(?:2f|5c|0a|0d)/i.test(value.split(/[?#]/)[0]))return '';
- const path=safeAuthNext(value);return /^\/(?:admin(?:[?#]|$)|manage-property(?:[/?#]|$)|(?:property|edit-property|attach-documents)\/|my-account(?:[?#]|$)|visit-planner(?:[?#]|$)|support(?:[?#]|$))/.test(path)?path:'';
+ const path=safeAuthNext(value);return /^\/(?:admin(?:[?#]|$)|manage-property(?:[/?#]|$)|(?:property|edit-property|attach-documents|renew-agreement)\/|my-account(?:[?#]|$)|visit-planner(?:[?#]|$)|support(?:[?#]|$))/.test(path)?path:'';
 }
 /** Existing pages and supported section anchors only. No authorization decisions. */
 export function transactionalAction(event:string,role:string,propertyId?:string,recordId?:string,original?:TransactionalAction):TransactionalAction|undefined {
  const p=record(propertyId),r=record(recordId),hub=p?'/manage-property/'+p:'';
+ if(/^agreement\.renewal_/.test(event)&&p)return {label:'Review agreement renewal',path:'/renew-agreement/'+p+(r?'?request='+r:'')};
  if(/^(?:admin\.)?document\./.test(event)&&p)return {label:'View document',path:'/attach-documents/'+p+(r?'?document='+r:'')};
  if(role==='admin'){
   if(/^negotiation\./.test(event))return {label:'Review offer',path:'/admin?tab=offers'+(r?'&offer='+r:'')};

@@ -51,7 +51,7 @@ async function resolveRecipient(event:TransactionalEmailEvent) {
   if(event.recipientUID) {
     const snapshot=await getDatabase().collection(COLLECTIONS.users).doc(event.recipientUID).get(),profile=snapshot.data();
     if(!snapshot.exists||profile?.isActive===false)return '';
-    if(/^(relationship\.|owner_verification\.|tenancy\.|inspection\.|document\.|review\.|maintenance\.)/.test(event.eventType)) {
+    if(/^(agreement\.renewal_|relationship\.|owner_verification\.|tenancy\.|inspection\.|document\.|review\.|maintenance\.)/.test(event.eventType)) {
       try {
         const account=await getFirebaseAdminAuth().getUser(event.recipientUID);
         return !account.disabled&&account.emailVerified&&emailPattern.test(account.email||'')?(account.email||'').toLowerCase():'';

@@ -156,7 +156,7 @@ export function propertyResponse(property: RecordData, projection = 'normal', us
   if(userRole==='admin'||userRole==='tenant')for(const key of ['ownershipVerificationReason','ownershipVerificationVersion'])if(key in property)response[key]=wireValue(property[key]);
   if(userRole==='admin')for(const key of ['ownershipVerificationReviewerUID','ownershipVerificationReviewedAt','ownershipVerificationHistory','ownershipVerificationAudit'])if(key in property)response[key]=wireValue(property[key]);
   if(Array.isArray(property.rentSchedule))response.rentSchedule=wireValue(property.rentSchedule);
-  if(userRole){for(const key of ['rentAgreementSnapshots','rentEffectiveFrom','rentTermsVersion'])if(key in property)response[key]=wireValue(property[key]);response.effectiveMonthlyRent=rentForBillingPeriod(property,localRentDate(property).slice(0,7)).amount;}
+  if(userRole){for(const key of ['rentAgreementSnapshots','rentEffectiveFrom','rentTermsVersion','tenancyRevision'])if(key in property)response[key]=wireValue(property[key]);response.effectiveMonthlyRent=rentForBillingPeriod(property,localRentDate(property).slice(0,7)).amount;}
   if(userRole)for(const key of purposeFields)if(key in property)response[key]=wireValue(property[key]);
   if(isRecord(response.preLeased)&&!['owner','admin'].includes(userRole||'')){const {existingTenant:privateTenant,...lease}=response.preLeased;response.preLeased=lease;}
   if(property.listingType==='pre_leased'){response.investment=leaseSummary(property);response.leaseReviewRequired=leaseExpired(property);}

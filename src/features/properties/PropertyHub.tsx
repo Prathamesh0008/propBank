@@ -1,4 +1,7 @@
 "use client";
+import {usePropertySections,propertySections} from '@/hooks/usePropertySections';
+import {hubMoney,hubLabel,hubEventLabel} from '@/lib/property-hub-presentation';
+import {hasEligibleAgreement} from '@/lib/agreement-eligibility';
 import {useEmailTarget} from '@/hooks/useEmailTarget';
 import {formatPropertyAddress} from '@/lib/property-address';
 import {formatDisplayDate, formatDisplayMonth, formatDisplayDateTime} from '@/lib/date-format';
@@ -252,7 +255,7 @@ export default function PropertyHub() {
     { user } = useAuth();
   const [billingMonth,setBillingMonth]=useState("");
   const query = useProductHub(propertyId,billingMonth||undefined);
-  useEmailTarget('','',['overview','relationships','rent','agreement','documents','maintenance','inspection','reports','visits','negotiation','activity'],!!query.data);
+  const sections=usePropertySections(propertyId,!!query.data);
   const [failure, setFailure] = useState(""),
     [feedback, setFeedback] = useState(""),
     [busy, setBusy] = useState(false),
@@ -263,15 +266,18 @@ export default function PropertyHub() {
         Loading Property 360…
       </main>
     );
-  if (query.error || !query.data?.hubs[0])
+  if (query.error || !query.data?.hubs.some(item=>item.property.id===propertyId))
     return (
       <main className="p-6">
         <p role="alert">Property unavailable or access not permitted.</p>
         <Link to="/manage-property">Back to properties</Link>
       </main>
     );
-  const h = query.data.hubs[0],
+  const h = query.data.hubs.find(item=>item.property.id===propertyId)!,
     p = h.property;
+  const currentTenants=h.tenants.filter((tenant:ProductRecord)=>tenant.isActive===true);
+  const rentContext=currentTenants.length===1?currentTenants[0]:undefined;
+  const agreementEligible=hasEligibleAgreement(p);
   const supportingDocuments = h.documents.filter((document: ProductRecord) =>
     Object.hasOwn(SUPPORTING_DOCUMENT_TYPES, String(document.documentType)),
   );
@@ -315,22 +321,15 @@ export default function PropertyHub() {
       ? String(current.expectedRent ?? h.rentSuggestion?.amount ?? "")
       : ledgerAmount;
   return (
-    <main className={`${hubStyles.hub} mx-auto max-w-6xl px-4 py-8 space-y-7`}>
+    <main ref={sections.root} className={`${hubStyles.hub} mx-auto max-w-6xl px-4 py-8 space-y-7`}>
       <Link className="underline" to="/manage-property">
         Back to properties
       </Link>
-      <header className="space-y-3">
-        <h1 className="text-2xl sm:text-3xl font-bold break-words">
-          Property 360: {p.title}
-        </h1>
-        <p className="break-words">
-          {p.id} · {p.title || p.buildingName}{p.unitNumber ? <> · Unit {p.unitNumber}</> : null} · {formatPropertyAddress(p) || 'Address not recorded'}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {h.statuses.map((s: string) => (
-            <Badge key={s}>{s}</Badge>
-          ))}
-        </div>
+      <header className={hubStyles.propertyHeader}>
+        <p className={hubStyles.eyebrow}>PROPERTY 360</p>
+        <div className={hubStyles.headerLine}><h1>{p.buildingName||p.title||'Property'}{p.unitNumber?<span> / {p.unitNumber}</span>:null}</h1><Button asChild variant="outline"><Link to={`/property/${p.id}`}>View Property</Link></Button></div>
+        <p className={hubStyles.address}>{formatPropertyAddress(p)||'Address not recorded'}</p>
+        <div className={hubStyles.badges}><Badge>{h.occupancyStatus||hubLabel(p.rentalStatus)}</Badge>{p.listingType&&<span>Listing: {(p.isSold?'Sold':p.isActive===false||p.status==='inactive'?'Archived':({rent:'For rent',sell:'For sale',pre_leased:'Pre-leased sale',manage:'To manage',sell_rent:'Sale or rent'} as Record<string,string>)[p.listingType]||hubLabel(p.listingType))}</span>}{h.statuses.filter((status:string)=>!['Available','Rented','Vacant','For Sale','To Manage','Pre-Leased','Sold','Archived','Activity history incomplete'].includes(status)).map((status:string)=><span key={status}>{hubLabel(status)}</span>)}</div>
         {p.createdAs === "tenant" && (
           <OwnerVerificationStatus
             status={p.ownershipVerification}
@@ -344,29 +343,8 @@ export default function PropertyHub() {
           </div>
         )}
       </header>
-      <nav aria-label="Property sections" className={hubStyles.sectionNav}>
-        {[
-          "overview",
-          "pending-connections",
-          "relationships",
-          "rent",
-          "agreement",
-          "documents",
-          "maintenance",
-          "inspection",
-          "reports",
-          "visits",
-          "negotiation",
-          "activity",
-        ].map((section) => (
-          <a
-            className="underline capitalize"
-            key={section}
-            href={`#${section}`}
-          >
-            {section.replaceAll("-", " ")}
-          </a>
-        ))}
+      <nav ref={sections.nav} aria-label="Property sections" className={hubStyles.sectionNav}>
+        {propertySections.map(section=><a key={section} href={`#${section}`} aria-current={sections.active===section?'location':undefined} onClick={event=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();sections.navigate(section);}}>{({relationships:'Owner & Tenant',rent:'Rent Ledger',agreement:'Agreement',reports:'TDS & Receipts'} as Record<string,string>)[section]||hubLabel(section.replaceAll('-',' '))}</a>)}
       </nav>
       {failure && (
         <p role="alert" className="text-destructive">
@@ -375,73 +353,63 @@ export default function PropertyHub() {
       )}
       {feedback && <p role="status">{feedback}</p>}
       <section
-        id="overview"
+        data-hub-section tabIndex={-1} id="overview"
         className={`${hubStyles.hubSection} p-4 space-y-2`}
       >
         <h2 className="text-xl font-semibold">Overview</h2>
-        <div className={hubStyles.overviewLine}>
-          <span>
-            Access: {h.role}. Current rental state:{" "}
-            {p.rentalStatus || "Not recorded"}.
-          </span>
-          {h.role === "owner" || h.role === "admin" ? (
-            <Link to={`/edit-property/${p.id}`}>Edit details</Link>
-          ) : null}
-        </div>
-        {query.data.truncated&&<p role="status">Activity and counts cover the displayed bounded pages. Continue a category to inspect older records.</p>}
+        <dl className={hubStyles.summaryGrid}><div><dt>Your relationship</dt><dd>{h.role==='admin'?'Administrator':hubLabel(h.role)}</dd></div>{rentContext?.effectiveMonthlyRent!==null&&rentContext?.effectiveMonthlyRent!==undefined&&<div><dt>Current contractual rent</dt><dd>{hubMoney(rentContext.effectiveMonthlyRent)} / month</dd></div>}{p.agreementEndDate&&<div><dt>Agreement ends</dt><dd>{formatDisplayDate(p.agreementEndDate)}</dd></div>}<div><dt>Agreement</dt><dd>{hubLabel(p.agreementStatus)}</dd></div></dl>
+        {(h.role==='owner'||h.role==='admin')&&<Link to={`/edit-property/${p.id}`}>Edit Property</Link>}
+        {query.data.truncated&&<p role="status">Some history is on other pages. Use the links below to see more.</p>}
         {h.documentsRestricted&&<p>Private lease evidence is available only to the owner and authorized administrators.</p>}
-        {h.documentLibraryRequired&&<Link to={`/attach-documents/${p.id}`}>Open authorized document library </Link>}
+
         {query.data.activityPageActive&&<Link to={`/manage-property/${propertyId}`}>First activity pages </Link>}
         {Object.entries(query.data.activityPages||{}).filter(([,next])=>next).map(([collection,next])=><Link key={collection} to={`/manage-property/${propertyId}?activityCollection=${encodeURIComponent(collection)}&activityCursor=${encodeURIComponent(next!)}`}>Next {collection.replaceAll('_',' ')} page </Link>)}
         <CompactActions actions={query.data.actions} />
       </section>
-      <PendingConnections />
+      <div id="pending-connections" data-hub-section tabIndex={-1}><PendingConnections propertyId={p.id}/></div>
       <section
-        id="relationships"
+        data-hub-section tabIndex={-1} id="relationships"
         className={`${hubStyles.hubSection} p-4 space-y-2`}
       >
         <h2 className="text-xl font-semibold">Owner / Tenant</h2>
-        <p>Owner: {p.ownerName || "Not linked / awaiting verification"}</p>
+        <p>Owner: {p.ownerName || "Ownership confirmation pending"}</p>
         {p.reportedOwner && (
           <details>
             <summary>Tenant-supplied owner details</summary>
             {Object.entries(p.reportedOwner).map(([key, value]) => (
               <p className="break-words" key={key}>
-                {key}: {String(value)}
+                {hubLabel(key.replace(/([A-Z])/g,' $1'))}: {String(value)}
               </p>
             ))}
           </details>
         )}
         {h.tenants.map((t: ProductRecord, index: number) => (
           <div key={t.id || index}><p>
-            {t.firstName} {t.lastName} · {t.lifecycle} ·{" "}
+            {t.firstName} {t.lastName} · {hubLabel(t.lifecycle)} ·{" "}
             {t.linked ? "Linked account" : "Account not linked"}
-          </p>
-            <p>Effective monthly rent: INR {t.effectiveMonthlyRent ?? 'Not available'}</p></div>
+          </p>{(h.tenants.length>1||!t.isActive)&&<p className={hubStyles.muted}>Contractual rent for this billing period: {hubMoney(t.effectiveMonthlyRent)}</p>}</div>
         ))}
         {(h.role === "owner" || h.role === "admin") && (
           <Link className="underline" to={`/add-tenant/${p.id}`}>
-            Manage tenant relationship
+            Manage Tenancy
           </Link>
         )}
       </section>
-      <section id="rent" className={`${hubStyles.hubSection} p-4 space-y-4`}>
+      <section data-hub-section tabIndex={-1} id="rent" className={`${hubStyles.hubSection} p-4 space-y-4`}>
         <h2 className="text-xl font-semibold">Rent ledger</h2>
-        <p className="text-sm">
-          Tracking only. Due/overdue means payment has not been recorded here;
-          receipts alone do not mark rent paid. Ledger notes are shared with
-          property members.
-        </p>
+        <p className={hubStyles.muted}>Payment status is recorded by the Owner or Admin. A receipt alone does not confirm payment.</p>
         {h.ledger.length ? (
           h.ledger.map((r: ProductRecord) => (
             <article className="border rounded p-3 break-words" key={formatDisplayMonth(r.month)}>
               <strong>
-                {r.month} · {r.displayStatus}
+                {formatDisplayMonth(r.month)} · {hubLabel(r.displayStatus)}
               </strong>
               <p>
-                Expected rent: ₹{r.expectedRent} · Due: {formatDisplayDate(r.dueDate)}
+                Expected rent: {hubMoney(r.expectedRent)} · Due: {formatDisplayDate(r.dueDate)}
               </p>
-              <p>{r.notes}</p>
+              {typeof r.amountPaid==='number'&&<p>Recorded payment: {hubMoney(r.amountPaid)}{typeof r.outstandingBalance==='number'&&<> · Outstanding: {hubMoney(r.outstandingBalance)}</>}</p>}
+              {r.derived&&<p className={hubStyles.muted}>Scheduled rent; no payment recorded.</p>}
+              {r.notes&&!r.derived&&<p>{r.notes}</p>}
               {r.receiptId &&
                 h.documents.find(
                   (d: ProductRecord) => d.id === r.receiptId,
@@ -465,7 +433,7 @@ export default function PropertyHub() {
           <p>No rent months recorded. Add supplied terms to track a month.</p>
         )}
         {(h.role === "owner" || h.role === "admin") && (
-          <form
+          <details className={hubStyles.ledgerForm}><summary>Add or Edit Rent Record</summary><form
             key={`${h.ledgerVersion}:${month}`}
             className="grid gap-3 sm:grid-cols-2"
             onSubmit={(e) => save(e, "rent_ledger")}
@@ -545,37 +513,24 @@ export default function PropertyHub() {
                 defaultValue={current.derived ? "" : current.notes || ""}
               />
             </label>
-            <Button disabled={busy}>Save rent tracking</Button>
-          </form>
+            <Button disabled={busy}>Save Rent Record</Button>
+          </form></details>
         )}
-        <Link
-          className="underline"
-          to={`/attach-documents/${p.id}?type=payment_receipt`}
-        >
-          Attach a receipt
-        </Link>
       </section>
       <section
-        id="agreement"
+        data-hub-section tabIndex={-1} id="agreement"
         className={`${hubStyles.hubSection} p-4 space-y-3`}
       >
         <h2 className="text-xl font-semibold">
-          Agreement / Move-in / Move-out
+          Agreement
         </h2>
         <p>
           {formatDisplayDate(p.agreementStartDate, {}, "Start not recorded")} →{" "}
           {formatDisplayDate(p.agreementEndDate, {}, "End not recorded")} ·{" "}
-          {p.agreementStatus || "No workflow status recorded"}
+          {hubLabel(p.agreementStatus)}
         </p>
-        <div className="flex flex-wrap gap-4">
-          <Link className="underline" to={`/renew-agreement/${p.id}`}>
-            Renewal and owner approval
-          </Link>
-          <Link className="underline" to={`/terminate-agreement/${p.id}`}>
-            Notice / Termination
-          </Link>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        {agreementEligible?<div className={hubStyles.inlineActions}><Link to={`/renew-agreement/${p.id}`}>Renew Agreement</Link><Link to={`/terminate-agreement/${p.id}`}>Notice / Termination</Link></div>:<p className={hubStyles.muted}>No eligible active agreement. Contact Admin if an agreement needs review.</p>}
+        <details className={hubStyles.disclosure}><summary>Move-in & Move-out Details</summary><div className="grid gap-4 sm:grid-cols-2">
           <div>
             <h3 className="font-semibold">Move-in progress</h3>
             <Checklist
@@ -622,44 +577,35 @@ export default function PropertyHub() {
               financial settlement is not inferred from a report.
             </p>
           </div>
-        </div>
+        </div></details>
       </section>
-      <section id="documents" className={`${hubStyles.hubSection} p-4`}>
+      <section data-hub-section tabIndex={-1} id="documents" className={`${hubStyles.hubSection} p-4`}>
         <h2 className="text-xl font-semibold">Documents</h2>
         <Link className="underline" to={`/attach-documents/${p.id}`}>
-          Upload / List / Review documents
+          Manage Documents
         </Link>
-        <p>{h.documents.length} document(s) recorded</p>
+<p>{h.documentLibraryRequired?"Open Documents to see files shared with your tenancy.":`${h.documents.length} document(s) on this page`}</p>
         {supportingDocuments.length>0&&<p>{supportingDocuments.length} supporting document(s) available for verification review.</p>}
       </section>
-      <section id="maintenance" className={`${hubStyles.hubSection} p-4`}>
+      <section data-hub-section tabIndex={-1} id="maintenance" className={`${hubStyles.hubSection} p-4`}>
         <h2 className="text-xl font-semibold">Maintenance</h2>
         <Link className="underline" to={`/request-services/${p.id}`}>
           Raise request
         </Link>
-        <p>
-          {h.requests
-            .map(
-              (r: ProductRecord) =>
-                `${r.serviceName}: ${maintenanceLabel(r.status)}${r.isArchived ? " (Archived)" : ""}`,
-            )
-            .join(" · ") || "No requests recorded"}
-        </p>
-        <ServiceRequestHistory propertyId={p.id} admin={h.role === "admin"} />
+        <p className={hubStyles.muted}>{h.requests.filter((r:ProductRecord)=>!r.isArchived&&['pending','in_progress'].includes(r.status)).length} open request(s) on this page</p>
+        <details className={hubStyles.disclosure}><summary>Request History</summary>
+        <ServiceRequestHistory propertyId={p.id} admin={h.role === "admin"} /></details>
       </section>
-      <section id="inspection" className={`${hubStyles.hubSection} p-4`}>
+      <section data-hub-section tabIndex={-1} id="inspection" className={`${hubStyles.hubSection} p-4`}>
         <h2 className="text-xl font-semibold">Inspection</h2>
         <Link className="underline" to={`/inspection-report/${p.id}`}>
-          Possession / Handover inspection and history
+          Create or Review Inspection
         </Link>
-        <p>{h.inspections.length} inspection(s) recorded</p>
+        <p>{h.inspections.length} inspection(s) on this page</p>
       </section>
-      <section id="reports" className={`${hubStyles.hubSection} p-4`}>
+      <section data-hub-section tabIndex={-1} id="reports" className={`${hubStyles.hubSection} p-4`}>
         <h2 className="text-xl font-semibold">TDS / Receipts</h2>
-        <p>
-          Supplied reports and receipts only; no tax calculation or payment
-          processing.
-        </p>
+
         <div className="flex flex-wrap gap-4">
           <Link
             className="underline"
@@ -675,19 +621,18 @@ export default function PropertyHub() {
           </Link>
         </div>
       </section>
-      <section id="visits" className={`${hubStyles.hubSection} p-4 space-y-2`}>
+      <section data-hub-section tabIndex={-1} id="visits" className={`${hubStyles.hubSection} p-4 space-y-2`}>
         <h2 className="text-xl font-semibold">Visit history</h2>
         <Link className="underline" to={`/visit-planner?propertyId=${p.id}`}>
-          Schedule / Manage visits
+          Manage Visits
         </Link>
         {h.visits.length ? (
-          h.visits.map((v: ProductRecord) => (
+          <details className={hubStyles.disclosure} open={h.visits.some((v:ProductRecord)=>v.status==='scheduled'&&!v.isCompleted)}><summary>Visit Records ({h.visits.length})</summary>{[...h.visits].sort((a:ProductRecord,b:ProductRecord)=>Number(b.status==='scheduled'&&!b.isCompleted)-Number(a.status==='scheduled'&&!a.isCompleted)).map((v: ProductRecord) => (
             <article className="border rounded p-3" key={v.id}>
               <p className="break-words">
-                {v.title} · {v.status} ·{" "}
-                {formatDisplayDateTime(v.visitDate)} · User:{" "}
-                {v.userId}
+                {v.title} · {hubLabel(v.status)} · {formatDisplayDateTime(v.visitDate)}
               </p>
+              {v.userId&&<details><summary>Record Details</summary><p>Participant reference: {v.userId}</p></details>}
               {v.status === "scheduled" &&
                 (v.userId === user?.uid || h.role === "admin") && (
                   <div className="flex flex-wrap gap-2">
@@ -722,32 +667,31 @@ export default function PropertyHub() {
                   </div>
                 )}
             </article>
-          ))
+          ))}</details>
         ) : (
           <p>No visits recorded for your permitted scope.</p>
         )}
       </section>
-      <section id="negotiation" className={`${hubStyles.hubSection} p-4`}>
+      <section data-hub-section tabIndex={-1} id="negotiation" className={`${hubStyles.hubSection} p-4`}>
         <h2 className="text-xl font-semibold">Negotiation</h2>
-        <NegotiationPanel propertyId={p.id} admin={h.role === "admin"} />
+        <details className={hubStyles.disclosure}><summary>Offers & Responses</summary><NegotiationPanel propertyId={p.id} admin={h.role === "admin"} /></details>
       </section>
-      <section id="activity" className={`${hubStyles.hubSection} p-4`}>
-        <h2 className="text-xl font-semibold">Activity / History</h2>
-        <p className="text-sm mb-3">
-          Combines available record timestamps and existing histories;
-          unrecorded historical events cannot be reconstructed.
-        </p>
-        <ol className="space-y-3">
-          {h.history.map((e: ProductRecord, index: number) => (
+      <section data-hub-section tabIndex={-1} id="activity" className={`${hubStyles.hubSection} p-4`}>
+        <h2 className="text-xl font-semibold">Activity History</h2>
+
+        {!h.history.length&&<p className={hubStyles.muted}>No activity recorded.</p>}
+        <ol className={hubStyles.timeline}>
+          {h.history.slice(0,5).map((e: ProductRecord, index: number) => (
             <li key={index} className="border-l-2 pl-3 break-words">
               <time>{formatDisplayDateTime(e.at)}</time>
-              <p>{e.label}</p>
+              <p>{hubEventLabel(e.label)}</p>
               <small>
-                {e.source} {e.actorUID}
-              </small>
+                {hubLabel(e.source)}
+              </small>{e.actorUID&&<details><summary>Audit Details</summary><p>Actor reference: {e.actorUID}</p></details>}
             </li>
           ))}
         </ol>
+        {h.history.length>5&&<details className={hubStyles.disclosure}><summary>Older Activity ({h.history.length-5})</summary><ol className={hubStyles.timeline}>{h.history.slice(5).map((event:ProductRecord,index:number)=><li key={index}><time>{formatDisplayDateTime(event.at)}</time><p>{hubEventLabel(event.label)}</p><small>{hubLabel(event.source)}</small>{event.actorUID&&<details><summary>Audit Details</summary><p>Actor reference: {event.actorUID}</p></details>}</li>)}</ol></details>}
       </section>
       {h.role === "admin" && (
         <section className="border rounded-lg p-4 space-y-3">
@@ -757,9 +701,10 @@ export default function PropertyHub() {
             shared with request participants.
           </p>
           {h.internalNotes.map((n: ProductRecord) => (
-            <p className="break-words" key={n.id}>
-              {n.text} · {formatDisplayDateTime(n.at)} · {n.actorUID}
-            </p>
+            <article className="break-words" key={n.id}>
+              <p>{n.text} · {formatDisplayDateTime(n.at)}</p>
+              {n.actorUID&&<details><summary>Audit Details</summary><p>Actor reference: {n.actorUID}</p></details>}
+            </article>
           ))}
           <form onSubmit={(e) => save(e, "internal_note")}>
             <label>

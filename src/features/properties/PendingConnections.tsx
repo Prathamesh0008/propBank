@@ -29,7 +29,7 @@ async function connectionRequest(action: string, connection?: Connection) {
   return data;
 }
 
-export default function PendingConnections() {
+export default function PendingConnections({propertyId}:{propertyId?:string}={}) {
   const {user} = useAuth(), cache = useQueryClient(), id = useId();
   const observedLinked = useRef(new Set<string>());
   const discoveredIdentity = useRef('');
@@ -39,14 +39,14 @@ export default function PendingConnections() {
   const identityKey=`${user?.uid||''}:${user?.email||''}:${user?.emailVerified===true}`;
   async function discover() {for (let page = 0; page < 5; page++) if (!(await connectionRequest('discover')).truncated) break;discoveredIdentity.current=identityKey;}
   const query = useQuery<ConnectionsResponse>({
-    queryKey: ['relationshipLinks', user?.uid, user?.email, user?.emailVerified], enabled: !!user,
+    queryKey: ['relationshipLinks', user?.uid, user?.email, user?.emailVerified, propertyId||'portfolio'], enabled: !!user,
     staleTime: 30_000, retry: false, refetchOnWindowFocus: true,
     // Each refresh fans out over canonical and legacy status queries. Keep
     // mutation/focus/manual refresh, with a slower fallback for other devices.
     refetchInterval: query => query.state.data?.connections.some(item => connectionPending(item.status)) ? 120_000 : false,
     queryFn: async () => {
       if(discoveredIdentity.current!==identityKey)await discover();
-      const response = await apiFetch('/api/relationship-links');
+      const response = await apiFetch('/api/relationship-links'+(propertyId?'?contextPropertyId='+encodeURIComponent(propertyId):''));
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Pending connections could not be loaded.');
       return data;
@@ -65,7 +65,7 @@ export default function PendingConnections() {
   const history = (data?.connections || []).filter(item => ['rejected', 'expired'].includes(item.status));
   const disabled = busy || query.isFetching || query.isError;
 
-  if (data?.emailVerified && !query.isError && !pending.length && !history.length && !targetNotice) return null;
+  if (data?.emailVerified && !query.isError && !pending.length && !history.length && !targetNotice && (!propertyId||!data.truncated)) return null;
 
   async function refresh() {
     try{await discover();}catch(error){setFailure(error instanceof Error?error.message:'Pending connections could not be refreshed.');return;}
@@ -86,7 +86,7 @@ export default function PendingConnections() {
     } finally {setBusy(false);}
   }
 
-  return <section id="pending-connections" className={styles.connections} aria-labelledby={`${id}-heading`}>
+  return <section id={propertyId?undefined:"pending-connections"} className={styles.connections} aria-labelledby={`${id}-heading`}>
     <div className={styles.connectionsHeading}>
       <h2 id={`${id}-heading`}>Pending Connections <span aria-label={`${pending.length} pending connections`}>{pending.length}</span></h2>
       <button type="button" className={styles.connectionRefresh} disabled={busy || query.isFetching} onClick={() => void refresh()}><RefreshCw size={15} aria-hidden="true"/> Refresh</button>

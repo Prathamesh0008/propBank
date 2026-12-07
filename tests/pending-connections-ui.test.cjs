@@ -6,7 +6,7 @@ const {renderToStaticMarkup}=require('react-dom/server');
 
 // Render the real component with isolated query results; no browser, database,
 // auth service or network is used. Event mutations are covered by API fixtures.
-function render(result={},reviewId='',expandedIds=reviewId?[reviewId]:[]) {
+function render(result={},reviewId='',expandedIds=reviewId?[reviewId]:[],propertyId) {
   let stateIndex=0;
   const cache=new Map();
   const query={isLoading:false,isFetching:false,isError:false,error:null,refetch:async()=>{},...result};
@@ -30,7 +30,7 @@ function render(result={},reviewId='',expandedIds=reviewId?[reviewId]:[]) {
     new Function('require','exports',code)(scopedRequire,output);return output;
   };
   const component=load(path.resolve('src/features/properties/PendingConnections.tsx')).default;
-  return renderToStaticMarkup(React.createElement(component));
+  return renderToStaticMarkup(React.createElement(component,{propertyId}));
 }
 const connection=overrides=>({id:'a'.repeat(64),reference:'aaaaaaaa',relationship:'tenant',status:'pending_tenant_acceptance',viewer:'candidate',version:1,expiresAt:'2099-01-01T00:00:00Z',acceptanceReady:true,...overrides});
 const data=connections=>({emailVerified:true,connections,truncated:false});
@@ -63,8 +63,8 @@ for(const count of [1,2,5])test(count+' compact cards retain reference/expiry in
  for(const card of cards){assert.doesNotMatch(card,/Support reference|Verification details/);assert.equal((card.match(/Expires/g)||[]).length,1);assert.match(card,/dateTime="2099-01-01T00:00:00Z"/);assert.match(card,/View Details/);assert.match(card,/Reject/);}
 });
 test('View Details preserves accessible controls without another verification disclosure',()=>{const item=connection(),closed=render({data:data([item])}),open=render({data:data([item])},item.id);assert.match(closed,/aria-expanded="false"/);assert.match(closed,/class="connectionExpanded"[^>]*hidden=""/);assert.match(open,/aria-expanded="true"/);assert.doesNotMatch(open,/Verification details|Support reference|Connection review/);});
-test('request helpers, query configuration and mutation handlers are unchanged from Git HEAD',()=>{
- const cp=require('child_process'),file='src/features/properties/PendingConnections.tsx',before=cp.execFileSync('git',['show','HEAD:'+file],{encoding:'utf8'}),after=fs.readFileSync(file,'utf8');function extract(source){source=source.replace(/^[ \t]*setReview\(''\);\r?\n/gm,'');const sf=ts.createSourceFile('ui.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),result={};function walk(n){if(ts.isFunctionDeclaration(n)&&['connectionRequest','discover','refresh','act'].includes(n.name?.text))result[n.name.text]=n.getText(sf).replace(/\r\n/g,'\n');if(ts.isVariableDeclaration(n)&&['query','canRequest','canAccept','canApprove','disabled'].includes(n.name.getText(sf)))result[n.name.getText(sf)]=n.getText(sf).replace(/\r\n/g,'\n');ts.forEachChild(n,walk);}walk(sf);return result;}assert.deepEqual(extract(after),extract(before));
+test('mutation helpers stay unchanged and query adds only isolated property context',()=>{
+ const cp=require('child_process'),file='src/features/properties/PendingConnections.tsx',before=cp.execFileSync('git',['show','HEAD:'+file],{encoding:'utf8'}),after=fs.readFileSync(file,'utf8');function extract(source){source=source.replace(/^[ \t]*setReview\(''\);\r?\n/gm,'');const sf=ts.createSourceFile('ui.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),result={};function walk(n){if(ts.isFunctionDeclaration(n)&&['connectionRequest','discover','refresh','act'].includes(n.name?.text))result[n.name.text]=n.getText(sf).replace(/\r\n/g,'\n');if(ts.isVariableDeclaration(n)&&['query','canRequest','canAccept','canApprove','disabled'].includes(n.name.getText(sf)))result[n.name.getText(sf)]=n.getText(sf).replace(/\r\n/g,'\n');ts.forEachChild(n,walk);}walk(sf);return result;}const actual=extract(after),expected=extract(before);assert.ok(actual.query.includes("propertyId||'portfolio'"));assert.ok(actual.query.includes('?contextPropertyId='));actual.query=actual.query.replace(", propertyId||'portfolio'",'').replace("'/api/relationship-links'+(propertyId?'?contextPropertyId='+encodeURIComponent(propertyId):'')","'/api/relationship-links'");assert.deepEqual(actual,expected);
 });
 test('isolated section CSS retains readable touch targets, wrapping and natural list height',()=>{
  const css=fs.readFileSync('src/features/properties/PendingConnections.module.css','utf8');assert.match(css,/@media\(max-width:650px\)/);assert.match(css,/min-height:44px/);assert.match(css,/minmax\(0,1fr\)/);assert.match(css,/overflow-wrap:anywhere/);assert.match(css,/focus-visible/);assert.doesNotMatch(css,/overflow(?:-y)?:\s*(scroll|auto)|max-height:|position:fixed/);
@@ -93,3 +93,5 @@ test('multiple cards can expand independently and retain View/Hide labels',()=>{
  const source=fs.readFileSync('src/features/properties/PendingConnections.tsx','utf8'),sf=ts.createSourceFile('ui.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let callback;function walk(n){if(ts.isJsxOpeningElement(n)&&n.tagName.getText(sf)==='button'&&n.attributes.getText(sf).includes('styles.connectionExpandToggle'))callback=n.attributes.properties.find(p=>p.name?.getText(sf)==='onClick').initializer.expression.getText(sf);ts.forEachChild(n,walk);}walk(sf);assert.ok(callback);let state={};for(const item of [items[0],items[1],items[0]])new Function('setExpanded','item','return ('+callback+')')(fn=>{state=fn(state);},item)();assert.equal(state[items[0].id],false);assert.equal(state[items[1].id],true);assert.doesNotMatch(callback,/act\(|connectionRequest|apiFetch/);
 });
 test('expanded details allow only server-ready verified recipients to accept',()=>{const item=connection();for(const [expanded,ready,emailVerified,disabled]of [[false,true,true,true],[true,true,true,false],[true,false,true,true],[true,true,false,true]]){const html=render({data:{...data([connection({acceptanceReady:ready})]),emailVerified}},'',expanded?[item.id]:[]);const accept=[...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].find(match=>match[2].includes('Accept Tenancy'));assert.ok(accept);assert.equal(accept[1].includes('disabled'),disabled);}assert.doesNotMatch(fs.readFileSync('src/features/properties/PendingConnections.tsx','utf8'),/setReview|connectionReviewToggle|connectionGuidance/);});
+
+test('property-scoped truncated results retain the limit warning rather than claiming an empty complete set',()=>{const html=render({data:{connections:[],emailVerified:true,truncated:true}},'',[],'P');assert.match(html,/Showing a limited set/);assert.doesNotMatch(html,/Accept Tenancy/);assert.doesNotMatch(html,/id="pending-connections"/);});

@@ -41,7 +41,21 @@ export async function propertyHub(request:Request){
  const hubs:RecordData[]=[],actions:RecordData[]=[];const today=todayIST();
  for(const p of properties){
   const role=user.role==='admin'?'admin':p.ownerUID===user.uid?'owner':'tenant';
+  let permittedTenants=(p.tenants||[]).filter((t:RecordData)=>role!=='tenant'||t.linkConfirmationRequired!==true&&isPropertyTenant(user,{tenants:[t]}));
+  // Page-only bounded canonical read: occupancy is distinct from listing labels.
+  const canonicalRead=id?getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',p.id).limit(101).get():null;
   const [boundDocuments,inspections,allRequests,allVisits,allOffers]=id?await Promise.all(collections.map(async collection=>{if(collection===COLLECTIONS.documents&&!canReadLeaseEvidence(user,p)&&p.listingType==='pre_leased'){activityPages[collection]=null;truncated=true;return [] as RecordData[];}const page=await documentPage(getDatabase().collection(collection).where('propertyId','==',p.id),50,activityCollection===collection?activityCursor:'');activityPages[collection]=collection===COLLECTIONS.documents&&!canReadLeaseEvidence(user,p)?null:page.nextCursor;if(collection===COLLECTIONS.documents&&!canReadLeaseEvidence(user,p))truncated=true;if(page.nextCursor||activityCollection===collection&&activityCursor)truncated=true;return page.docs.map(doc=>({...doc.data(),id:doc.id} as RecordData));})):related!.map(group=>group.get(String(p.id))||[]);
+  const canonicalPage=await canonicalRead;
+  const canonical=(canonicalPage?.docs||[]).map(doc=>({...doc.data(),id:doc.id} as RecordData));
+  const canonicalActive=canonical.filter(t=>t.isActive===true);
+  if(role==='tenant'){
+    permittedTenants=permittedTenants.filter((t:RecordData)=>{const current=canonical.find(row=>row.id===t.id);return !current||current.isActive===true&&current.linkConfirmationRequired!==true&&current.ownerUID===p.ownerUID&&(!current.userUID||current.userUID===user.uid);});
+    if(!permittedTenants.length)throw new AccessError(403,'A confirmed active tenancy is required');
+  }
+  const occupied=p.agreementStatus!=='terminated'&&canonicalActive.some(t=>t.ownerUID===p.ownerUID&&t.userUID&&t.linkConfirmationRequired!==true&&(p.tenants||[]).some((embedded:RecordData)=>embedded.id===t.id&&embedded.isActive===true&&embedded.userUID===t.userUID&&embedded.linkConfirmationRequired!==true));
+  const occupancyStatus=occupied?'Occupied':(canonicalPage&&canonicalPage.docs.length>100)||canonicalActive.length||(p.tenants||[]).some((t:RecordData)=>t.isActive===true)?'Tenancy needs review':p.rentalStatus==='rented'?'Rented':p.rentalStatus==='available'?'Available':'Occupancy not recorded';
+  if(canonicalPage&&canonicalPage.docs.length>100)truncated=true;
+
   const complete=(collection:string)=>collection===COLLECTIONS.documents&&!canReadLeaseEvidence(user,p)?false:id?!activityPages[collection]&&!(activityCollection===collection&&activityCursor):!related![collections.indexOf(collection as typeof collections[number])].partial;
   const documents:RecordData[]=[];for(const document of boundDocuments){try{await checkDocumentAccess(user,document,p);documents.push(document);}catch(error){if(!(error instanceof AccessError))throw error;}}
   const requests=allRequests.filter(r=>role!=='tenant'||r.userUID===user.uid);
@@ -50,7 +64,7 @@ export async function propertyHub(request:Request){
   const history:RecordData[]=[];
   const event=(at:unknown,label:string,source:string,actorUID?:unknown)=>{if(epoch(at))history.push({at:wireValue(at),label,source,actorUID:actorUID||''});};
   event(p.createdAt,'Property added','Property');if(epoch(p.updatedAt)>epoch(p.createdAt))event(p.updatedAt,'Property updated (latest stored update)','Property');
-  for(const t of p.tenants||[]){event(t.createdAt,`Tenant assigned: ${t.firstName||t.userUID||'Tenant'}`,'Tenant');if(t.isActive===false)event(t.updatedAt,'Tenant marked inactive','Tenant');}
+  for(const t of permittedTenants){event(t.createdAt,`Tenant assigned: ${t.firstName||t.userUID||'Tenant'}`,'Tenant');if(t.isActive===false)event(t.updatedAt,'Tenant marked inactive','Tenant');}
   for(const h of p.agreementHistory||[])event(h.at,`Agreement: ${h.action}`,'Agreement',h.actorUID);
   if(p.agreementRequest)event(p.agreementRequest.requestedAt,`${p.agreementRequest.kind} requested`,'Agreement',p.agreementRequest.requestedBy);
   for(const d of documents){event(d.createdAt,`Document uploaded: ${d.documentName}`,'Documents',d.userId);for(const h of d.statusHistory||[])event(h.at,`Document ${h.status}`,'Documents',h.actorUID);}
@@ -69,7 +83,11 @@ export async function propertyHub(request:Request){
   ledger.sort((a,b)=>b.month.localeCompare(a.month));
   const add=(label:string,path:string)=>actions.push({propertyId:p.id,propertyTitle:p.title,label,path,role});
   const path=`/manage-property/${p.id}`;
-  if(active&&p.agreementRequest?.status==='pending'&&(role==='owner'||role==='admin'))add(`${p.agreementRequest.kind} awaiting owner decision`,`/${p.agreementRequest.kind==='renewal'?'renew':'terminate'}-agreement/${p.id}`);
+  if(active&&p.agreementRequest?.status==='pending'){
+   const renewal=p.agreementRequest.kind==='renewal',request=p.agreementRequest;
+   if(renewal){const label=request.consentStatus==='pending'?request.counterpartUID===user.uid?'Review renewal request':`Renewal request awaiting ${request.counterpartUID===p.ownerUID?'Owner':'Tenant'} approval`:request.phase==='proposal'?(role==='owner'||role==='admin'?'Review renewal agreement':'Renewal agreement awaiting final approval'):'Prepare renewal agreement';add(label,`/renew-agreement/${p.id}${request.id?'?request='+encodeURIComponent(request.id):''}`);}
+   else if(role==='owner'||role==='admin')add('Termination awaiting Owner decision',`/terminate-agreement/${p.id}`);
+  }
   const remaining=Math.ceil((Date.parse(String(p.agreementEndDate).slice(0,10))-Date.parse(today))/86400000);
   if(active&&remaining>=0&&remaining<=90)add(`Agreement expires in ${remaining} days`,`/renew-agreement/${p.id}`);
   if(active)for(const row of ledger)if(row.displayStatus!=='Paid'&&Number(row.expectedRent)>0&&row.dueDate<=today)add(`${row.displayStatus} rent: ${row.month} (payment not recorded)`,`${path}#rent`);
@@ -77,7 +95,7 @@ export async function propertyHub(request:Request){
   for(const v of visits)if(v.status==='scheduled'&&!v.isCompleted)add(`${epoch(v.visitDate)>=Date.now()?'Upcoming visit':'Visit outcome not recorded'}: ${v.title}`,`${path}#visits`);
   for(const n of offers){const actionable=role==='owner'&&['offered','proposed'].includes(n.status)||n.customerUID===user.uid&&['owner_approved','countered'].includes(n.status)||user.role==='admin'&&['offered','accepted'].includes(n.status)||n.brokerUID===user.uid&&n.status==='offered';if(actionable)add(`Negotiation awaiting action: ${n.status}`,`${path}#negotiation`);}
   if(user.role==='admin')for(const d of documents)if(d.status==='submitted')add(`Report/document needs review: ${d.documentName}`,`/attach-documents/${p.id}`);
-  const hub={documentLibraryRequired:!canReadLeaseEvidence(user,p)&&p.listingType!=='pre_leased',documentsRestricted:!canReadLeaseEvidence(user,p)&&p.listingType==='pre_leased',rentMonth,rentSuggestion,property:propertyResponse(p,'normal',role),role,statuses:[...lifecycle(p,requests,visits,offers),...(!collections.every(complete)?['Activity history incomplete']:[])],tenants:(p.tenants||[]).map((t:RecordData)=>({...t,effectiveMonthlyRent:rentForBillingPeriod(p,rentMonth,t).amount,lifecycle:tenantLifecycle(t,p),linked:!!t.userUID})),documents,inspections,requests,visits,offers,ledger,history,ledgerVersion:p.rentLedgerVersion||0,...(user.role==='admin'?{internalNotes:p.internalNotes||[]}:{}),moveIn:{tenantAssigned:(p.tenants||[]).some((t:RecordData)=>t.isActive===true),agreementRecorded:!!p.agreementStartDate&&!!p.agreementEndDate,initialInspection:inspections.some(i=>i.reportType==='on_possession')?true:complete(COLLECTIONS.inspectionReports)?false:null,documentsAttached:documents.length>0?true:complete(COLLECTIONS.documents)?false:null,activeTenancy:active},moveOut:{notice:p.agreementStatus==='notice_served'||p.agreementStatus==='terminated',finalInspection:inspections.some(i=>i.reportType==='on_handover')?true:complete(COLLECTIONS.inspectionReports)?false:null,pendingTasks:complete(COLLECTIONS.serviceRequests)?requests.filter(r=>!r.isArchived&&['pending','in_progress'].includes(r.status)).length:null,closed:p.agreementStatus==='terminated'}};
+  const hub={documentLibraryRequired:!canReadLeaseEvidence(user,p)&&p.listingType!=='pre_leased',documentsRestricted:!canReadLeaseEvidence(user,p)&&p.listingType==='pre_leased',rentMonth,rentSuggestion,property:propertyResponse(role==='tenant'?{...p,tenants:permittedTenants}:p,'normal',role),role,...(id?{occupancyStatus}:{}),statuses:[...lifecycle(p,requests,visits,offers),...(!collections.every(complete)?['Activity history incomplete']:[])],tenants:permittedTenants.map((t:RecordData)=>{const current=canonical.find(row=>row.id===t.id&&row.ownerUID===p.ownerUID&&row.userUID===t.userUID&&row.isActive===true&&row.linkConfirmationRequired!==true);return {...t,effectiveMonthlyRent:rentForBillingPeriod(p,rentMonth,current||t).amount,lifecycle:tenantLifecycle(t,p),linked:!!t.userUID};}),documents,inspections,requests,visits,offers,ledger,history,ledgerVersion:p.rentLedgerVersion||0,...(user.role==='admin'?{internalNotes:p.internalNotes||[]}:{}),moveIn:{tenantAssigned:(p.tenants||[]).some((t:RecordData)=>t.isActive===true),agreementRecorded:!!p.agreementStartDate&&!!p.agreementEndDate,initialInspection:inspections.some(i=>i.reportType==='on_possession')?true:complete(COLLECTIONS.inspectionReports)?false:null,documentsAttached:documents.length>0?true:complete(COLLECTIONS.documents)?false:null,activeTenancy:active},moveOut:{notice:p.agreementStatus==='notice_served'||p.agreementStatus==='terminated',finalInspection:inspections.some(i=>i.reportType==='on_handover')?true:complete(COLLECTIONS.inspectionReports)?false:null,pendingTasks:complete(COLLECTIONS.serviceRequests)?requests.filter(r=>!r.isArchived&&['pending','in_progress'].includes(r.status)).length:null,closed:p.agreementStatus==='terminated'}};
   hubs.push(role==='owner'||role==='admin'?hub:redactPersonalAddresses(hub));
  }
  if(!id&&user.role!=='admin'){

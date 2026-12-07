@@ -8,7 +8,7 @@ import type {Transaction} from 'firebase-admin/firestore';
 import {COLLECTIONS,getDatabase} from '../firestore';
 import {brandedEmail,emailDeliveryId,writeEmailOutbox,type TransactionalEmailEvent} from './transactional-email';
 import {isRecord,stringValue as s,type RecordData} from './contracts';
-export interface AdminLifecycleEvent {property?:RecordData;participantUIDs?:string[];type:string;propertyId:string;tenantId?:string;actorUID:string;eventId:string;title:string;message:string;email?:boolean;emailDelivery?:TransactionalEmailEvent}
+export interface AdminLifecycleEvent {property?:RecordData;participantUIDs?:string[];type:string;propertyId:string;tenantId?:string;actorUID:string;eventId:string;title:string;message:string;email?:boolean;emailDelivery?:TransactionalEmailEvent;destination?:string}
 export const adminEmailRequested=(event:AdminLifecycleEvent)=>!!event.emailDelivery||event.email===true||!['property_added','property_pending_approval','agreement_terminated','agreement_termination_submitted','agreement_termination_rejected','agreement_notice_served'].includes(event.type);
 export const adminDeliveryStatus=(status:string)=>({pending:'queued',sending:'processing',sent:'provider_accepted',failed:'retryable_failure',exhausted:'exhausted',permanent_failure:'permanent_failure',reconciliation_required:'reconciliation_required',cancelled:'cancelled'}[status]||'queued');
 const rows=(v:unknown)=>Array.isArray(v)?v.filter(isRecord):[];
@@ -30,7 +30,7 @@ export function propertyLifecycleEvents(id:string,before:RecordData|null,after:R
 export async function stageAdminLifecycle(tx:Transaction,events:AdminLifecycleEvent[]){
  const db=getDatabase(),notifications:Array<{ref:FirebaseFirestore.DocumentReference;data:RecordData}>=[],emails:TransactionalEmailEvent[]=[],actors=new Map<string,RecordData>();
  for(const event of events){const id=createHash('sha256').update(`admin-lifecycle:${event.eventId}`).digest('hex'),ref=db.collection(COLLECTIONS.adminNotifications).doc(id),exists=await tx.get(ref),now=new Date();
-  const recipient=(process.env.ADMIN_EMAIL||'').trim().toLowerCase(),configured=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)&&!!process.env.RESEND_API_KEY&&!!process.env.FROM_EMAIL,destination=`/admin?tab=properties&propertyId=${encodeURIComponent(event.propertyId)}`;
+  const recipient=(process.env.ADMIN_EMAIL||'').trim().toLowerCase(),configured=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)&&!!process.env.RESEND_API_KEY&&!!process.env.FROM_EMAIL,destination=event.destination||`/admin?tab=properties&propertyId=${encodeURIComponent(event.propertyId)}`;
   const requested=adminEmailRequested(event);
   const property=event.property||(await tx.get(db.collection(COLLECTIONS.properties).doc(event.propertyId))).data();
   if(!actors.has(event.actorUID))actors.set(event.actorUID,(await tx.get(db.collection(COLLECTIONS.users).doc(event.actorUID))).data()||{});

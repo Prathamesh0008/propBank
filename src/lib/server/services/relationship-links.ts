@@ -242,6 +242,10 @@ export async function listRelationshipLinks(request: Request) {
   await throttleRelationshipAction(user.uid, 'read', 30);
   const identity = await connectionIdentity(user);
   const propertyId = new URL(request.url).searchParams.get('propertyId');
+  // Optional page context narrows the recipient's existing authorized lanes.
+  // It does not confer membership or use the administrator-only property lookup.
+  const contextPropertyId = new URL(request.url).searchParams.get('contextPropertyId');
+  if(contextPropertyId&&(contextPropertyId.length>1500||contextPropertyId.includes('/')))throw new ApiError(400,'Invalid property context');
   if (propertyId) {
     if (user.role !== 'admin') throw new AccessError(403, 'Administrator access required');
     const rows = await links().where('propertyId', '==', propertyId).limit(100).get();
@@ -262,6 +266,7 @@ export async function listRelationshipLinks(request: Request) {
   const claims = [], approvals = [], sentInvitations = [], connections = [];
   const seen = new Set<string>();
   for (const doc of candidatePages.flatMap(page => page.docs)) {
+    if(contextPropertyId&&doc.data()?.propertyId!==contextPropertyId)continue;
     if (seen.has(doc.id)) continue;
     const claim = await refreshState(doc.ref, user, identity, false, doc.data());
     if (!claim || claim.candidateUID !== user.uid || !matches(claim, identity) || claim.createdByUID === user.uid&&!claim.adminIntake) continue;
@@ -279,6 +284,7 @@ export async function listRelationshipLinks(request: Request) {
     seen.add(doc.id); claims.push(row); connections.push(row);
   }
   for (const doc of invitationPages.flatMap(page => page.docs)) {
+    if(contextPropertyId&&doc.data()?.propertyId!==contextPropertyId)continue;
     if (seen.has(doc.id)) continue;
     const claim = await refreshState(doc.ref, user, identity, false, doc.data());
     if (!claim || claim.ownerUID !== user.uid || claim.relationship !== 'tenant') continue;
