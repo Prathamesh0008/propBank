@@ -599,7 +599,7 @@ const EditProperty = () => {
               <form data-demo-autofill="off" ref={editForm} noValidate onSubmit={submitEdit} className={`${styles.formBody} space-y-4`}>{contractLocked&&<p role="note" className="rounded border border-[#c89432] bg-[#faf7f1] p-3 text-sm text-[#0b1d39]">{ACTIVE_TENANCY_EDIT_NOTICE}</p>}
 
 <fieldset className={editStyles.section} data-edit-section={1} disabled={busy||!isPropertyEditable()} aria-labelledby="edit-property-section-1"><h2 id="edit-property-section-1">{OWNER_STEPS[0]}</h2>
-<ClientPropertyFields form={form} disabled={busy||!isPropertyEditable()} section="details"/>
+<ClientPropertyFields form={form} disabled={busy||!isPropertyEditable()} categoryLocked={contractLocked} section="details"/>
 {editCategory==='residential'&&!editPlotStructure&&<FormField
                     control={form.control}
                     name="configuration"

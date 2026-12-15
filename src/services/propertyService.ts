@@ -263,11 +263,12 @@ class PropertyService {
     return this.legacyArray(data);
   }
 
-  async searchPropertyPage(query: string, listingType?: 'buy' | 'rent', projectCondition?: string,cursor='',categories:readonly string[]=[]): Promise<PropertiesResponse> {
+  async searchPropertyPage(query: string, listingType?: 'buy' | 'rent', projectCondition?: string,cursor='',categories:readonly string[]=[],bhk=''): Promise<PropertiesResponse> {
     const headers = await this.getHeaders();
 
     // Build query parameters
     const searchParams = new URLSearchParams({cursor});
+    if(bhk&&categories.length===1&&categories[0]==='residential')searchParams.set('bhk',bhk);
     if(categories.length)searchParams.set('categories',categories.join(','));
     if (query) searchParams.append('q', query);
     if (listingType) {

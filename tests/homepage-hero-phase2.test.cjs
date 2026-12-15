@@ -11,7 +11,7 @@ function hero(overrides={},initialReduced=false){
  const source=ts.transpileModule(fs.readFileSync('src/features/landing-page/HeroSection.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
  const output={},scoped=name=>{
   if(name==='react')return hooks;
-  if(name==='./HeroImageCarousel')return {__esModule:true,default:()=>React.createElement('div',{'data-hero-carousel':'true'})};
+  if(name==='./ManagedHeroCarousel')return {__esModule:true,default:()=>React.createElement('div',{'data-hero-carousel':'true'})};
   if(name==='next/image')return {__esModule:true,default:p=>{imageProps.push(p);const {fill,preload,...rest}=p;return React.createElement('img',{...rest,'data-preload':String(preload),'data-fill':String(fill)});}};
   if(name==='@/lib/navigation')return {Link:({to,children,...rest})=>React.createElement('a',{...rest,href:to},children)};
   if(name.endsWith('.module.css'))return new Proxy({},{get:(_,key)=>key==='__esModule'?false:String(key)});
@@ -51,7 +51,7 @@ test('hero delegates image-only state and controls to the isolated carousel',()=
 
 test('homepage still composes all existing sections and the original search flow after this hero',()=>{
  const source=fs.readFileSync('src/features/landing-page/LandingPage.tsx','utf8');
- const hero=source.indexOf('<HeroSection');for(const section of ['<PropertyManagementSections','<SearchFilterSection','<PropertiesSection','<PortfolioCallToAction'])assert.ok(source.indexOf(section)>hero,section);
+ const hero=source.indexOf('<HeroSection');for(const section of ['<PropertyManagementSections','<HeroPropertySearch','<PropertiesSection','<PortfolioCallToAction'])assert.ok(source.indexOf(section)>hero,section);
  assert.match(source,/heroTitle=\{siteSettings.heroTitle\}/);assert.match(source,/onNavigate=\{navigate\}/);
 });
 

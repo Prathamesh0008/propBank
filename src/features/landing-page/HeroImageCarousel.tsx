@@ -1,20 +1,16 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import Image from "next/image";
+import {HERO_DEFAULT_IMAGES,type PublicHeroSlide} from '@/lib/hero-banners';
 import styles from "./HeroSection.module.css";
 
-export const HERO_PHOTOGRAPHS = [
-  { src: "/images/hero/villa-pool-wide.webp", alt: "Luxury modern villa and swimming pool at sunset", desktop: "62% 0%", mobile: "64% 18%" },
-  { src: "/images/hero/residential-towers-wide.webp", alt: "Contemporary residential towers against a bright skyline", desktop: "48% 20%", mobile: "43% 18%" },
-  { src: "/images/hero/urban-residences.webp", alt: "Contemporary urban residential buildings with glass balconies", desktop: "50% 0%", mobile: "52% 35%" },
-  { src: "/images/hero/luxury-residence.webp", alt: "Luxury hillside residence with glass terraces and an infinity pool", desktop: "45% 0%", mobile: "42% 12%" },
-] as const;
+export const HERO_PHOTOGRAPHS = HERO_DEFAULT_IMAGES;
 
 /** Timing is isolated from the hero copy and the homepage's search/data state. */
-export default function HeroImageCarousel({ bannerImages = [] }: { bannerImages?: string[] }) {
+export default function HeroImageCarousel({ bannerImages = [],slides,onOpen }: { bannerImages?: string[];slides?:PublicHeroSlide[];onOpen?:(event:MouseEvent<HTMLAnchorElement>,slide:PublicHeroSlide)=>void }) {
   const configured = Array.isArray(bannerImages) ? bannerImages.filter(src => typeof src === "string" && src.trim()) : [];
-  const photographs = configured.length ? configured.map(src => ({ src, alt: "Featured property architecture", desktop: "50% 50%", mobile: "50% 50%" })) : HERO_PHOTOGRAPHS;
+  const photographs = slides!==undefined?slides.map(slide=>({src:slide.imageUrl,alt:slide.title||'Featured property architecture',desktop:slide.desktop||'50% 50%',mobile:slide.mobile||'50% 50%',href:slide.href,id:slide.id})):configured.length ? configured.map(src => ({ src, alt: "Featured property architecture", desktop: "50% 50%", mobile: "50% 50%",href:"",id:src })) : HERO_PHOTOGRAPHS.map(photo=>({...photo,href:"",id:photo.src}));
   const signature = photographs.map(photo => photo.src).join("|");
   const [selected, setSelected] = useState(0);
   const [loaded, setLoaded] = useState<string[]>([]);
@@ -22,11 +18,14 @@ export default function HeroImageCarousel({ bannerImages = [] }: { bannerImages?
   // Start paused until the browser's accessibility preference has been read.
   const [reducedMotion, setReducedMotion] = useState(true);
   const [hidden, setHidden] = useState(false);
-  const index = selected % photographs.length;
-  const next = (index + 1) % photographs.length;
+  const [focused,setFocused]=useState(false);
+  const transitionUntil=useRef(0);
+  const index = selected % Math.max(1,photographs.length);
+  const next = (index + 1) % Math.max(1,photographs.length);
   const source = (slide: number) => failed.includes(photographs[slide].src)
     ? HERO_PHOTOGRAPHS[slide % HERO_PHOTOGRAPHS.length].src : photographs[slide].src;
-  const nextReady = loaded.includes(source(next));
+  const nextReady = photographs.length>0&&loaded.includes(source(next));
+  const current=photographs[index];
 
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -42,10 +41,10 @@ export default function HeroImageCarousel({ bannerImages = [] }: { bannerImages?
   }, []);
 
   useEffect(() => {
-    if (photographs.length < 2 || reducedMotion || hidden || !nextReady) return;
-    const timer = window.setInterval(() => setSelected(value => (value + 1) % photographs.length), 3000);
+    if (photographs.length < 2 || reducedMotion || hidden || focused || !nextReady) return;
+    const timer = window.setInterval(() => {transitionUntil.current=Date.now()+400;setSelected(value => (value + 1) % photographs.length);}, 3000);
     return () => window.clearInterval(timer);
-  }, [signature, photographs.length, index, nextReady, reducedMotion, hidden]);
+  }, [signature, photographs.length, index, nextReady, reducedMotion, hidden,focused]);
 
   return <div className={styles.scene} role="region" aria-roledescription="carousel" aria-label="Property architecture photographs">
     {photographs.map((photo, slide) => <div key={`${slide}-${photo.src}`}
@@ -60,5 +59,6 @@ export default function HeroImageCarousel({ bannerImages = [] }: { bannerImages?
         onLoad={() => setLoaded(previous => previous.includes(source(slide)) ? previous : [...previous, source(slide)])}
         onError={() => setFailed(previous => previous.includes(photo.src) ? previous : [...previous, photo.src])} />
     </div>)}
+    {current?.href&&!failed.includes(current.src)&&loaded.includes(current.src)&&<a href={current.href} className={styles.imageLink} onClick={event=>{if(Date.now()<transitionUntil.current){event.preventDefault();return;}onOpen?.(event,{id:current.id,imageUrl:current.src,title:current.alt,href:current.href});}} aria-label={`View details for ${current.alt}`} onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}/>}
   </div>;
 }

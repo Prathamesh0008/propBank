@@ -4,7 +4,7 @@ import React from "react";
 import { ArrowRight, Play } from "lucide-react";
 import { Link } from "@/lib/navigation";
 import styles from "./HeroSection.module.css";
-import HeroImageCarousel from "./HeroImageCarousel";
+import HeroImageCarousel from "./ManagedHeroCarousel";
 
 interface HeroSectionProps {
   heroTitle: string;

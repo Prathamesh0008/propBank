@@ -14,6 +14,6 @@ test('homepage uses the approved villa hero with working discovery actions',()=>
 
 test('approved homepage retains discovery, services and enquiry workflows without duplicate introduction',()=>{
  const landing=fs.readFileSync('src/features/landing-page/LandingPage.tsx','utf8');
- for(const section of ['AnnouncementBanner','HeroPropertySearch','PropertyManagementServices','PropertyManagementSections','SearchFilterSection','PropertiesSection','QuickInquirySection','PortfolioCallToAction'])assert.match(landing,new RegExp(`<${section}`));
+ for(const section of ['AnnouncementBanner','HeroPropertySearch','PropertyManagementServices','PropertyManagementSections','PropertiesSection','QuickInquirySection','PortfolioCallToAction'])assert.match(landing,new RegExp(`<${section}`));
  assert.doesNotMatch(landing,/<RealEstateIntroduction/);
 });

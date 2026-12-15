@@ -45,7 +45,7 @@ const SearchResults = () => {
     const generation=++searchGeneration.current;if(!append){appliedSearch.current=selection;lastSearchKey.current='';setProperties([]);setCursors({});}setLoading(true);setError('');setFailedAppend(append);
     const kinds=selection.kinds.length?selection.kinds:[selection.type];const pending=kinds.filter(kind=>!append||!!cursors[kind]);
     try{
-      const pages=await Promise.all(pending.map(kind=>queryClient.fetchQuery({queryKey:['publicProperties','search',selection.query,kind,selection.condition,selection.categories.join(','),append?cursors[kind]||'':''],queryFn:()=>propertyService.searchPropertyPage(selection.query,kind,selection.condition,append?cursors[kind]||'':'',selection.categories),staleTime:60_000,retry:false})));
+      const pages=await Promise.all(pending.map(kind=>queryClient.fetchQuery({queryKey:['publicProperties','search',selection.query,kind,selection.condition,selection.categories.join(','),selection.bhk||'',append?cursors[kind]||'':''],queryFn:()=>propertyService.searchPropertyPage(selection.query,kind,selection.condition,append?cursors[kind]||'':'',selection.categories,selection.bhk),staleTime:60_000,retry:false})));
       if(generation!==searchGeneration.current)return;appliedSearch.current=selection;lastSearchKey.current=discoveryParams({...selection,sort:'recommended'}).toString();
       const results=filterDiscoveryProperties(pages.flatMap(page=>page.properties||[]),selection);
       setProperties(previous=>[...new Map([...(append?previous:[]),...results].map(property=>[property.id,property])).values()]);
@@ -59,12 +59,12 @@ const SearchResults = () => {
   useDataRefresh(['properties'],()=>{void performSearch(appliedSearch.current);});
   const applyFilters=(selection=filters)=>{
     if(!Number.isFinite(selection.min)||!Number.isFinite(selection.max)||selection.min<0||selection.max<0||(selection.maxSet??selection.max>0)&&selection.min>selection.max){toast({title:'Check your budget',description:'Maximum budget must be at least the minimum budget.',variant:'destructive'});return;}
-    const next={...selection,max:0,maxSet:false}; const params=discoveryParams(next);if(params.toString()===locationKey)void performSearch(next);else setSearchParams(params);
+    const next={...selection,bhk:selection.categories.length===1&&selection.categories[0]==='residential'?selection.bhk:''}; const params=discoveryParams(next);if(params.toString()===locationKey)void performSearch(next);else setSearchParams(params);
   };
   const handleSearch=(event:React.FormEvent)=>{event.preventDefault();applyFilters();};
   const handleTypeChange=(type:'buy'|'rent')=>{const selection={...filters,type,kinds:[],min:0,max:0,maxSet:false};setFilters(selection);applyFilters(selection);};
   const clearFilters=()=>{const selection=readDiscoveryFilters(new URLSearchParams({type:filters.type}));setFilters(selection);applyFilters(selection);};
-  const updateFilter=<K extends keyof DiscoveryFilters>(key:K,value:DiscoveryFilters[K])=>setFilters(previous=>({...previous,[key]:value}));
+  const updateFilter=<K extends keyof DiscoveryFilters>(key:K,value:DiscoveryFilters[K])=>setFilters(previous=>({...previous,[key]:value,...(key==='categories'&&(!Array.isArray(value)||value.length!==1||value[0]!=='residential')?{bhk:''}:{})}));
   const searchType=filters.type,searchQuery=filters.query,selectedCategories=filters.categories,selectedListingTypes=filters.kinds,selectedProjectCondition=filters.condition;
   const hasMore=Object.values(cursors).some(Boolean);
   const visibleProperties=useMemo(()=>sortDiscoveryProperties(properties,filters.sort),[properties,filters.sort]);
@@ -171,7 +171,7 @@ const SearchResults = () => {
               <input aria-label="Search property location, type or features" value={searchQuery} onChange={(e) => updateFilter('query',e.target.value)} placeholder="City, locality or property name" /></div>
             </label>
             <label className={styles.selectField}>Property Type<select aria-label="Property category" value={selectedCategories.length===1?selectedCategories[0]:''} onChange={event=>updateFilter('categories',event.target.value?[event.target.value]:[])}><option value="">{selectedCategories.length>1?'Multiple categories':'All categories'}</option>{['residential','commercial','industrial'].map(category=><option key={category} value={category}>{category[0].toUpperCase()+category.slice(1)}</option>)}</select></label>
-            <label className={styles.selectField}>{searchType==='rent'?'Starting Monthly Rent':'Starting Price'}<select aria-label={searchType==='rent'?'Starting Monthly Rent':'Starting Price'} value={filters.min} onChange={event=>setFilters(previous=>({...previous,min:Number(event.target.value),max:0,maxSet:false}))}><option value={0}>{searchType==='rent'?'Any Rent':'Any Price'}</option>{filters.min>0&&!(searchType==='rent'?rentalPricePresets:purchasePricePresets).includes(filters.min)&&<option value={filters.min}>{formatSearchPrice(filters.min)}</option>}{(searchType==='rent'?rentalPricePresets:purchasePricePresets).map(value=><option key={value} value={value}>{pricePresetLabel(value)}</option>)}</select></label>
+            <label className={styles.selectField}>{searchType==='rent'?'Starting Monthly Rent':'Starting Price'}<select aria-label={searchType==='rent'?'Starting Monthly Rent':'Starting Price'} value={filters.min} onChange={event=>setFilters(previous=>({...previous,min:Number(event.target.value)}))}><option value={0}>{searchType==='rent'?'Any Rent':'Any Price'}</option>{filters.min>0&&!(searchType==='rent'?rentalPricePresets:purchasePricePresets).includes(filters.min)&&<option value={filters.min}>{formatSearchPrice(filters.min)}</option>}{(searchType==='rent'?rentalPricePresets:purchasePricePresets).map(value=><option key={value} value={value}>{pricePresetLabel(value)}</option>)}</select></label>
             <button className={styles.submit} type="submit" disabled={loading}>{loading ? <Loader2 size={18} className={styles.spinner} /> : <Search size={18} />} <span>{loading ? 'Searching' : 'Search Properties'}</span></button>
           </form>
           <div className={styles.toolbar}>

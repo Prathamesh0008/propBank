@@ -62,6 +62,8 @@ const LandingPage = () => {
           <section className={styles.searchColumn} aria-labelledby="homepage-property-search-title">
             <header className={styles.searchHeading}><span>FIND YOUR NEXT SPACE</span><h2 id="homepage-property-search-title">Property Search</h2></header>
       <HeroPropertySearch embedded onSearch={selection => {
+        if(selection.bhk){const params=new URLSearchParams({type:selection.type,categories:selection.category,bhk:selection.bhk});if(selection.location)params.set('q',selection.location);if(selection.condition)params.set('projectCondition',selection.condition);if(selection.minPrice)params.set('minPrice',String(selection.minPrice));if(selection.maxPrice!==undefined)params.set('maxPrice',String(selection.maxPrice));navigate('/properties?'+params.toString());return;}
+
         setSearchType(selection.type);
         setSearchQuery(selection.location);
         setSelectedCategories(selection.category ? [selection.category] : []);

@@ -13,6 +13,10 @@ export const ADVERTISEMENT_COLLECTION = 'advertisements';
 const INVENTORY = '__inventory';
 const LEASE_MS = 120000;
 type Row = FirebaseFirestore.DocumentData;
+// Keep records from retired placements untouched and outside the remaining
+// Property Details advertisement APIs, including direct media and cleanup URLs.
+const propertyAdvertisement=(row:Row|undefined):row is Row=>!!row&&(row.placement===undefined||row.placement==='property');
+function supportedPlacement(request:Request){const value=new URL(request.url).searchParams.get('placement');if(value!==null&&value!=='property')throw new ApiError(404,'Advertisement placement is unavailable');}
 const collection = () => getDatabase().collection(ADVERTISEMENT_COLLECTION);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 function identifier(id: string) {if (!uuid.test(id)) throw new ApiError(400,'Invalid advertisement reference'); return id;}
@@ -59,23 +63,26 @@ async function formInput(request: Request, create: boolean) {
 }
 
 export async function listAdvertisements(request: Request, privateView=false) {
+  supportedPlacement(request);
   if(privateView){
     await admin(request);const control=inventory((await collection().doc(INVENTORY).get()).data());
     const rows=await Promise.all(control.ids.slice(0,ADVERTISEMENT_LIMIT).map(id=>collection().doc(identifier(id)).get()));
-    return jsonResponse({success:true,items:rows.filter(row=>row.exists).map(row=>management(row.data()!)),limit:ADVERTISEMENT_LIMIT,activeLimit:ACTIVE_ADVERTISEMENT_LIMIT});
+    return jsonResponse({success:true,items:rows.filter(row=>row.exists&&propertyAdvertisement(row.data())).map(row=>management(row.data()!)),limit:ADVERTISEMENT_LIMIT,activeLimit:ACTIVE_ADVERTISEMENT_LIMIT});
   }
-  const rows=await collection().where('active','==',true).limit(ACTIVE_ADVERTISEMENT_LIMIT).get();
-  return jsonResponse({success:true,items:rows.docs.map(row=>row.data()).filter(row=>!row.deleted&&row.image).map(display)});
+  const rows=await collection().where('active','==',true).limit(ADVERTISEMENT_LIMIT+1).get();
+  return jsonResponse({success:true,items:rows.docs.map(row=>row.data()).filter(row=>propertyAdvertisement(row)&&!row.deleted&&row.image).slice(0,ACTIVE_ADVERTISEMENT_LIMIT).map(display)});
 }
 
 export async function saveAdvertisement(request: Request, id?: string) {
   const user=await admin(request),create=!id;
+  supportedPlacement(request);
   id=identifier(id||request.headers.get('Idempotency-Key')||'');
   const input=await formInput(request,create),db=getDatabase(),ref=collection().doc(id),controlRef=collection().doc(INVENTORY);
   const fingerprint=createHash('sha256').update(JSON.stringify([input.image?.fingerprint,input.destinationUrl,input.active])).digest('hex');
   const operation=randomUUID(),key=input.image?`advertisements/${id}/${operation}.webp`:'',targetBucket=input.image?bucket():'';
   const staged=await db.runTransaction(async tx=>{
     const before=await tx.get(ref),control=inventory((await tx.get(controlRef)).data()),row=before.data();
+    if(row&&!propertyAdvertisement(row))throw new ApiError(404,'Advertisement not found');
     if(create&&row){if(row.deleted||row.createFingerprint!==fingerprint)throw new ApiError(409,'This upload request was already used; refresh before creating another advertisement');if(row.pending)throw new ApiError(409,'Upload is still pending. Refresh, or recover an interrupted upload after two minutes.');return {done:true,row};}
     if(!create&&(!row||row.deleted))throw new ApiError(404,'Advertisement not found');
     if(row?.pending)throw new ApiError(409,'An advertisement update is already pending');
@@ -118,10 +125,10 @@ export async function saveAdvertisement(request: Request, id?: string) {
 async function cleanup(id: string, recover: boolean) {
   const db=getDatabase(),ref=collection().doc(identifier(id)),controlRef=collection().doc(INVENTORY);
   if(recover)await db.runTransaction(async tx=>{
-    const row=(await tx.get(ref)).data();if(!row)throw new ApiError(404,'Advertisement not found');
+    const row=(await tx.get(ref)).data();if(!propertyAdvertisement(row))throw new ApiError(404,'Advertisement not found');
     if(row.pending){if(row.pending.expiresAt>Date.now())throw new ApiError(409,'Upload is still in progress; recover it after two minutes');tx.update(ref,{pending:null,deleted:!row.image,garbage:[...(row.garbage||[]),{key:row.pending.key,bucket:row.pending.bucket,after:Date.now()}],updatedAt:new Date()});}
   });
-  const row=(await ref.get()).data();if(!row)return;
+  const row=(await ref.get()).data();if(!propertyAdvertisement(row))return;
   for(const object of (row.garbage||[]) as Array<{key:string;bucket:string;after:number}>){
     if(object.after>Date.now())continue;
     if(object.key===row.image?.key&&!row.deleted||object.key===row.pending?.key)continue;
@@ -131,17 +138,17 @@ async function cleanup(id: string, recover: boolean) {
   }
   await db.runTransaction(async tx=>{const current=(await tx.get(ref)).data(),control=inventory((await tx.get(controlRef)).data());if(current?.deleted&&!current.pending&&!current.garbage?.length)tx.set(controlRef,{ids:control.ids.filter(value=>value!==id),activeIds:control.activeIds.filter(value=>value!==id)});});
 }
-export async function recoverAdvertisement(request: Request,id: string){await admin(request);await cleanup(identifier(id),true);const row=(await collection().doc(id).get()).data();return jsonResponse({success:true,advertisement:row?management(row):null});}
+export async function recoverAdvertisement(request: Request,id: string){await admin(request);supportedPlacement(request);await cleanup(identifier(id),true);const row=(await collection().doc(id).get()).data();return jsonResponse({success:true,advertisement:row?management(row):null});}
 export async function deleteAdvertisement(request: Request,id: string){
-  await admin(request);identifier(id);let version:number;try{version=Number(JSON.parse((await body(request,4096)).toString()).version);}catch(error){if(error instanceof ApiError)throw error;throw new ApiError(400,'Advertisement version is required');}
+  await admin(request);supportedPlacement(request);identifier(id);let version:number;try{version=Number(JSON.parse((await body(request,4096)).toString()).version);}catch(error){if(error instanceof ApiError)throw error;throw new ApiError(400,'Advertisement version is required');}
   if(!Number.isSafeInteger(version)||version<1)throw new ApiError(400,'Advertisement version is required');
   const ref=collection().doc(id),controlRef=collection().doc(INVENTORY);
-  await getDatabase().runTransaction(async tx=>{const row=(await tx.get(ref)).data(),control=inventory((await tx.get(controlRef)).data());if(!row)throw new ApiError(404,'Advertisement not found');if(row.deleted)return;if(row.pending||row.version!==version)throw new ApiError(409,'Advertisement changed or is uploading; refresh before deleting');
+  await getDatabase().runTransaction(async tx=>{const row=(await tx.get(ref)).data(),control=inventory((await tx.get(controlRef)).data());if(!propertyAdvertisement(row))throw new ApiError(404,'Advertisement not found');if(row.deleted)return;if(row.pending||row.version!==version)throw new ApiError(409,'Advertisement changed or is uploading; refresh before deleting');
     tx.update(ref,{active:false,deleted:true,version:row.version+1,updatedAt:new Date(),garbage:[...(row.garbage||[]),...(row.image?[{...row.image,after:Date.now()}]:[])]});tx.set(controlRef,{...control,activeIds:control.activeIds.filter(value=>value!==id)});
   });await cleanup(id,false);return jsonResponse({success:true,advertisement:management((await ref.get()).data()!)});
 }
 export async function advertisementImage(request:Request,id:string){
-  identifier(id);const row=(await collection().doc(id).get()).data();if(!row||row.deleted||!row.image)throw new ApiError(404,'Advertisement image unavailable');
+  identifier(id);const row=(await collection().doc(id).get()).data();if(!propertyAdvertisement(row)||row.deleted||!row.image)throw new ApiError(404,'Advertisement image unavailable');
   if(!row.active){try{await admin(request);}catch{throw new ApiError(404,'Advertisement image unavailable');}}
   const key=storageKey(id,row.image.key);if(row.image.bucket!==bucket())throw new ApiError(404,'Advertisement image unavailable');
   // Browsers may retain public ad bytes, but must revalidate the current record.

@@ -70,3 +70,26 @@ test('active and inventory limits are enforced without composite indexes or scan
 test('public image rejects cross-namespace storage references and image request is read-only',async()=>{
  const app=fresh(),ad=await created(app);app.state[COLLECTION][ad.id].image.key='properties/secret';const before=app.objects.length;assert.equal((await image(app,ad.id)).status,409);assert.equal(app.objects.length,before);assert.equal((await image(app,'__inventory')).status,400);
 });
+
+test('retired placements cannot surface in Property Details or mutate through shared advertisement routes',async()=>{
+ const app=fresh(),retired=await created(app);app.state[COLLECTION][retired.id].placement='homepage';
+ const ad=await created(app);const before=JSON.stringify(app.state),writes=app.writes.length,objects=app.objects.length;
+ assert.deepEqual((await (await list(app)).json()).items.map(row=>row.id),[ad.id]);
+ const adminList=await route(app,'admin/advertisements').GET(request('/admin/advertisements','admin'));assert.deepEqual((await adminList.json()).items.map(row=>row.id),[ad.id]);
+ for(const uid of [undefined,'admin'])assert.equal((await image(app,retired.id,uid)).status,404);
+ assert.equal((await update(app,retired,await png())).status,404);
+ assert.equal((await remove(app,retired)).status,404);assert.equal((await recover(app,retired.id)).status,404);
+ assert.equal((await upload(app,await png(),{},retired.id)).status,404);
+ for(const scope of ['homepage','unknown']){
+  assert.equal((await route(app,'advertisements').GET(request('/advertisements?placement='+scope))).status,404);
+  assert.equal((await route(app,'admin/advertisements').GET(request('/admin/advertisements?placement='+scope,'admin'))).status,404);
+  assert.equal((await route(app,'admin/advertisements/[id]').PUT(request('/admin/advertisements/'+ad.id+'?placement='+scope,'admin','PUT',form(null,{version:ad.version})),context(ad.id))).status,404);
+ }
+ assert.equal(JSON.stringify(app.state),before);assert.equal(app.writes.length,writes);assert.equal(app.objects.length,objects);
+ assert.equal((await update(app,ad,null,{destination:'https://example.invalid/updated'})).status,200);
+});
+test('homepage and Admin have no removed promotional integration or residual source files',()=>{
+ const fs=require('node:fs');for(const file of ['src/features/landing-page/HomePromotionBanner.tsx','src/features/landing-page/HomePromotionBanner.module.css','src/lib/homepage-advertisement.ts'])assert.equal(fs.existsSync(file),false);
+ const page=fs.readFileSync('src/app/page.tsx','utf8'),portal=fs.readFileSync('src/features/admin/AdminPortal.tsx','utf8'),editor=fs.readFileSync('src/features/admin/AdminAdvertisements.tsx','utf8');
+ assert.doesNotMatch(page,/HomePromotionBanner|advertisements/);assert.doesNotMatch(portal,/homepage-advertisement|Homepage Advertisement/);assert.doesNotMatch(editor,/\bplacement\b|homePreview|homepage-advertisement/);assert.match(portal,/activeTab==='advertisements'&&<AdminAdvertisements/);
+});

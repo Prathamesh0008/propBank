@@ -1,4 +1,5 @@
 "use client";
+import ContactOwnerEnquiry from './ContactOwnerEnquiry';
 import {hideDuplicateTenantRentSchedule} from '@/lib/property-details-presentation';
 import {propertyPricing, propertyAreaText, propertyOccupancy} from '@/lib/property-presentation';
 
@@ -1156,6 +1157,7 @@ const PropertyDetails = () => {
             )}
 
             {/* Owner Information */}
+            {(currentUserRole === 'admin' || isOwner || isTenant) ? <>
             <Card className={styles.ownerCard}>
               <CardHeader>
                 <CardTitle>{property.ownerRole === "agent" ? "Agent Information" : "Owner Information"}</CardTitle>
@@ -1197,6 +1199,8 @@ const PropertyDetails = () => {
                 </div>
               </CardContent>
             </Card>
+
+            </> : <ContactOwnerEnquiry propertyId={property.id}/> }
 
             {/* Buyers Information */}
             {property.buyers && property.buyers.length > 0 && (

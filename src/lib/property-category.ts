@@ -19,3 +19,8 @@ export const LEGACY_PROPERTY_STRUCTURES: Record<PropertyCategory, readonly strin
 };
 export const PROPERTY_CONFIGURATIONS = ['1 BHK','2 BHK','3 BHK','4 BHK','5+ BHK'] as const;
 export function structureUsesPlotArea(value:unknown){return typeof value==='string'&&/plot|land/i.test(value);}
+
+/** Existing legacy structures remain valid only within their original category. */
+export function validPropertyStructure(category:PropertyCategory,structure:unknown):boolean {
+ return typeof structure==='string'&&[...PROPERTY_STRUCTURES[category],...LEGACY_PROPERTY_STRUCTURES[category]].some(value=>value.toLowerCase()===structure.trim().toLowerCase());
+}

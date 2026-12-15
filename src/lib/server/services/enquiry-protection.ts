@@ -7,12 +7,12 @@ import {writeEmailOutbox,type TransactionalEmailEvent} from './transactional-ema
 // Distributed Firestore transactions: limits and replay decisions survive restarts/instances.
 // Raw IPs are never stored. Only trust an ingress header explicitly configured and stripped by the edge.
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
-export async function persistInquiry(request:Request,data:FirebaseFirestore.DocumentData,now=Date.now(),emailEvents:TransactionalEmailEvent[]=[]){
+export async function persistInquiry(request:Request,data:FirebaseFirestore.DocumentData,now=Date.now(),emailEvents:TransactionalEmailEvent[]=[],validate?:(tx:FirebaseFirestore.Transaction)=>Promise<void>){
   const db=getDatabase(),minute=Math.floor(now/60000);
   const configured=process.env.ENQUIRY_TRUSTED_IP_HEADER;
   const header=configured&&['cf-connecting-ip','x-real-ip'].includes(configured)?configured:'';
   const peer=header?(request.headers.get(header)||'unknown').slice(0,100):'shared-untrusted-ingress';
-  const contact=String(data.userEmail||'').trim().toLowerCase();
+  const contact=String(data.userEmail||data.userPhone||'').trim().toLowerCase();
   const fields=['type','propertyId','userId','userName','userEmail','userPhone','inquiryType','propertyType','requestVisit','visitDate','visitTime','message'];
   const fingerprint=hash(JSON.stringify(fields.map(key=>typeof data[key]==='string'?data[key].trim():data[key]??'')));
   const supplied=request.headers.get('Idempotency-Key');
@@ -20,6 +20,7 @@ export async function persistInquiry(request:Request,data:FirebaseFirestore.Docu
   const replay=db.collection('enquiry_controls').doc('replay-'+hash(contact+':'+(supplied||fingerprint)));
   const windows=[{key:'global',limit:60},{key:'peer:'+hash(peer),limit:header?10:60},{key:'contact:'+hash(contact),limit:5}];
   return db.runTransaction(async tx=>{
+    if(validate)await validate(tx);
     const refs=windows.map(w=>db.collection('enquiry_controls').doc(hash(w.key+':'+minute)));
     const controls=await Promise.all(refs.map(ref=>tx.get(ref)));
     const previous=await tx.get(replay),old=previous.data();

@@ -1,3 +1,4 @@
+import {validBhk,matchesBhk} from '@/lib/property-bhk';
 import {tenantIntakeBlocked} from '@/lib/tenant-intake-state';
 import {propertyHasActiveTenancy,changedTenancyField,ACTIVE_TENANCY_EDIT_NOTICE} from '@/lib/property-tenancy-edit';
 import {publicPropertyLocation,publicPropertyTitle} from '@/lib/public-property-location';
@@ -17,7 +18,7 @@ import {normalizePurpose,purposeFields,leaseExpired} from '@/lib/property-purpos
 import {recordRead} from '../read-budget';
 import { normalizeEmailAddress } from '@/lib/email-address';
 import {normalizeNextAgreementDraft,sameNextAgreementDraft,validateNextAgreementDraft} from '@/lib/next-agreement-draft';
-import {propertyCategory as parsePropertyCategory,PROPERTY_CONFIGURATIONS,PROPERTY_STRUCTURES,LEGACY_PROPERTY_STRUCTURES,structureUsesPlotArea} from '@/lib/property-category';
+import {propertyCategory as parsePropertyCategory,PROPERTY_CONFIGURATIONS,PROPERTY_STRUCTURES,LEGACY_PROPERTY_STRUCTURES,structureUsesPlotArea,validPropertyStructure} from '@/lib/property-category';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import type { Query, DocumentSnapshot } from 'firebase-admin/firestore';
 import {publicListing} from '../../listing-policy';
@@ -119,19 +120,34 @@ export async function searchProperties(request:Request) {
   const listingType=params.get('listingType')||'',categories=publicCategories(params);
   if(listingType==='manage')return listResponse([],{listingType});
   const projectCondition=params.get('projectCondition')||'';
+  const bhk=categories.length===1&&categories[0]==='residential'?validBhk(params.get('bhk')):'';
+  if(params.get('bhk')&&!validBhk(params.get('bhk')))throw new ApiError(400,'Choose a valid BHK configuration');
   let query:Query=properties().where('isActive','==',true).where('moderationStatus','==','approved');
   if(listingType)query=['rent','sell'].includes(listingType)?query.where('listingType','in',listingType==='rent'?['rent','sell_rent']:['sell','sell_rent','pre_leased']):query.where('listingType','==',listingType);
   if (projectCondition&&projectCondition!=='Preleased') query=query.where('projectCondition','==',projectCondition);
-  const {size,cursor}=pageOptions(params),page=await documentPage(query,size,cursor),rows=page.docs.map(doc=>({property:fromDocument(doc,false),raw:doc.data()}));
+  const {size,cursor}=pageOptions(params);
   const search=term.trim().toLowerCase();
-  const filtered=rows.filter(({property,raw})=>{
+  const matches=({property,raw}:{property:RecordData;raw:RecordData})=>{
+    if(!matchesBhk(raw,bhk))return false;
     if(!matchesPublicCategory(categories,raw))return false;
     if(projectCondition==='Preleased'&&property.listingType!=='pre_leased'&&property.projectCondition!=='Preleased')return false;
     if (!available(property,raw)||listingType==='rent'&&property.rentalStatus==='rented'||listingType&&property.listingType!==listingType&&!(listingType==='sell'&&property.listingType==='pre_leased')&&!(property.listingType==='sell_rent'&&['rent','sell'].includes(listingType))) return false;
     if (!term) return true;
     const publicSearch={...publicPropertyLocation(property),title:publicPropertyTitle(property),propertyType:property.propertyType,configuration:property.configuration};
     return Object.values(publicSearch).some(value=>!!s(value)&&s(value).toLowerCase().includes(search)) || ['bhk','rk'].some(tag=>search.includes(tag)&&s(property.configuration).toLowerCase().includes(tag));
-  }).map(row=>publicPropertyResponse(listingType&&row.property.listingType==='sell_rent'?{...row.property,listingType}:row.property));
+  };
+  // BHK is evaluated against canonical and legacy records before filling a result
+  // page. Bounded scanning retains an exact continuation ID, never a page-local filter.
+  let page:{docs:DocumentSnapshot[];nextCursor:string|null;examined:number};
+  if(bhk){
+    const docs:DocumentSnapshot[]=[];let next:string|null=cursor,examined=0;
+    do{const batch=await documentPage(query,Math.min(50,500-examined),next||'');examined+=batch.examined;
+      next=batch.nextCursor;
+      for(let index=0;index<batch.docs.length;index++){const doc=batch.docs[index];if(matches({property:fromDocument(doc,false),raw:doc.data()!}))docs.push(doc);if(docs.length===size){next=index<batch.docs.length-1||batch.nextCursor?doc.id:null;break;}}
+    }while(next&&docs.length<size&&examined<500);
+    page={docs,nextCursor:next,examined};
+  }else page=await documentPage(query,size,cursor);
+  const filtered=page.docs.map(doc=>({property:fromDocument(doc,false),raw:doc.data()!})).filter(matches).map(row=>publicPropertyResponse(listingType&&row.property.listingType==='sell_rent'?{...row.property,listingType}:row.property));
   return listResponse(filtered,{query:term,...(listingType?{listingType}:{}),nextCursor:page.nextCursor,coverageComplete:!page.nextCursor,candidatesInspected:page.examined,searchMode:'bounded-substring'});
 }
 export async function listTenantProperties(request:Request) {
@@ -341,6 +357,12 @@ async function createPropertyRecord(request:Request,adminIntake=false) {
   await propertyCreatedEffects(property);
   return jsonResponse({success:true,message:'Property created successfully',property:propertyResponse(property,'create',tenantCreated?'tenant':'owner')});
 }
+function validateCategoryEdit(updates:RecordData,previous:RecordData){
+ const changed=['propertyCategory','propertyType','structure'].some(key=>key in updates&&JSON.stringify(updates[key])!==JSON.stringify(previous[key]));if(!changed)return;
+ const category=parsePropertyCategory(updates.propertyCategory??updates.propertyType??previous.propertyCategory??previous.propertyType);
+ const other=parsePropertyCategory(updates.propertyType??previous.propertyType??updates.propertyCategory??previous.propertyCategory);
+ if(!category||!other||category!==other||!validPropertyStructure(category,updates.structure??previous.structure))throw new ApiError(400,'Select a property type valid for the selected category.');
+}
 export async function updateProperty(request:Request,id:string) {
   const user=await requireUser(request);
   let req:RecordData;
@@ -349,6 +371,7 @@ export async function updateProperty(request:Request,id:string) {
   if(!existing) return propertyError('Property not found',404);
   requirePropertyEditor(user,existing);
   if(changedTenancyField(req,existing)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();if(records.docs.length>50||propertyHasActiveTenancy(existing,records.docs.map(d=>d.data())))throw new ApiError(409,ACTIVE_TENANCY_EDIT_NOTICE);}
+  validateCategoryEdit(req,existing);
   guardRentFields(req,existing);const expectedRentVersion=req.expectedRentTermsVersion??Number(existing.rentTermsVersion||0);delete req.expectedRentTermsVersion;for(const key of rentProtectedFields)delete req[key];
   if(!Number.isInteger(expectedRentVersion))return propertyError('Invalid rental terms version',400);
   if(user.role!=='admin'&&user.uid!==existing.ownerUID&&isRecord(req.preLeased)&&'existingTenant' in req.preLeased)return propertyError('Only the owner or an administrator may edit existing tenant details',403);
@@ -466,7 +489,7 @@ async function writeProperty(id:string,updates:RecordData,user:Awaited<ReturnTyp
     if(submission&&(await tx.get(submission.ref)).exists)return false;
     const before=await tx.get(ref);
     if(create&&before.exists)throw new Error('Property ID conflict');
-    if(!create) {if(!before.exists)throw new Error('Property not found');requirePropertyEditor(user,before.data()||{});}
+    if(!create) {if(!before.exists)throw new Error('Property not found');requirePropertyEditor(user,before.data()||{});validateCategoryEdit(updates,before.data()||{});}
     if(!create && expectedAddressVersion !== undefined) {
       if(Number(before.data()?.addressVersion||0)!==expectedAddressVersion)throw new ApiError(409,'Address changed; refresh the property before editing');
       if(addressInputFields.some(key=>key in updates&&JSON.stringify(updates[key])!==JSON.stringify(before.data()?.[key])))updates.addressVersion=expectedAddressVersion+1;

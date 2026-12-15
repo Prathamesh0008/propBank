@@ -1,9 +1,9 @@
 .hero { position:relative; isolation:isolate; overflow:hidden; background:#faf7f1; color:#0b1d39; border-bottom:1px solid #c8943226; font-family:var(--pb-ui); }
-.hero::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; background:linear-gradient(90deg,#0b1d394d 0%,#0b1d3914 60%,transparent 100%); }
-.scene { position:absolute; inset:0; width:100%; z-index:-2; overflow:hidden; background:#e8e5dc; }
+.hero::before { content:""; position:absolute; inset:0; z-index:1; pointer-events:none; background:linear-gradient(90deg,#0b1d394d 0%,#0b1d3914 60%,transparent 100%); }
+.scene { position:absolute; inset:0; width:100%; z-index:0; overflow:hidden; background:#e8e5dc; }
 .scene::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(180deg,#0b1d3914 0%,transparent 35%,#0b1d394d 100%); }
 .image { display:block; width:100%; height:100%; object-fit:cover; object-position:var(--hero-focal-desktop,50% 50%); }
-.shell { pointer-events:none; position:relative; display:flex; align-items:center; min-height:clamp(620px,43vw,720px); max-width:1440px; margin-inline:auto; padding:48px 32px 104px; }
+.shell { pointer-events:none; position:relative; z-index:2; display:flex; align-items:center; min-height:clamp(620px,43vw,720px); max-width:1440px; margin-inline:auto; padding:48px 32px 104px; }
 .copy { pointer-events:auto; width:min(100%,580px); min-width:0; padding:48px 32px; border:1px solid #ffffff80; border-radius:14px; background:#faf7f1f5; box-shadow:0 12px 36px #0b1d3914; }
 @supports ((backdrop-filter:blur(14px) saturate(130%)) or (-webkit-backdrop-filter:blur(14px) saturate(130%))) {
  .copy { background:#fffdf79e; -webkit-backdrop-filter:blur(14px) saturate(130%); backdrop-filter:blur(14px) saturate(130%); }
@@ -62,3 +62,6 @@
 .frame { position:absolute; inset:0; opacity:0; transition:opacity 400ms ease-in-out; pointer-events:none; }
 .activeFrame { opacity:1; }
 .scene::after { z-index:1; }
+
+.imageLink { position:absolute; inset:0; z-index:2; cursor:pointer; }
+.imageLink:focus-visible { outline:3px solid #c89432; outline-offset:-6px; }

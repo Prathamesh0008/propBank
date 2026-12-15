@@ -1,3 +1,11 @@
+import {randomUUID} from 'node:crypto';
+import {publicListing} from '@/lib/listing-policy';
+import {publicPropertyTitle,formatPublicPropertyLocation} from '@/lib/public-property-location';
+import {propertyPricing} from '@/lib/property-presentation';
+import {publicPropertyResponse} from './contracts';
+import {indianMobile} from '@/lib/indian-phone';
+import {persistInquiry} from './enquiry-protection';
+import {brandedEmail,dispatchEmailOutbox,type TransactionalEmailEvent} from './transactional-email';
 import 'server-only';
 import {createHash} from 'node:crypto';
 import {enquiryStatuses} from '../../enquiry';
@@ -106,4 +114,22 @@ export async function updateEnquiry(request:Request,id:string) {
   });
   dispatchNotificationIntents(intentIds);
   return jsonResponse({success:true,enquiry:result});
+}
+
+/** Public property intake: property and email context are server-controlled. */
+export async function contactPropertyOwner(request:Request,id:string){
+ if(!id||id.length>1500||id.includes('/'))throw new ApiError(404,'Property unavailable');
+ const input=await readObject(request,8192);if(Object.keys(input).some(key=>!['name','phone','email','message'].includes(key)))throw new ApiError(400,'Check your enquiry details');
+ const name=typeof input.name==='string'?input.name.trim():'',phone=indianMobile(input.phone),email=typeof input.email==='string'?input.email.trim().toLowerCase():'',message=typeof input.message==='string'?input.message.trim():'';
+ if(!name||name.length>100||!phone||email.length>320||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||message.length>2000)throw new ApiError(400,'Check your name, mobile number, email and message');
+ const ref=getDatabase().collection(COLLECTIONS.properties).doc(id),snapshot=await ref.get(),property=snapshot.data();if(!property||!publicListing(property))throw new ApiError(404,'This property is no longer available');
+ const exposed=publicPropertyResponse({...property,id}),title=publicPropertyTitle(property),location=formatPublicPropertyLocation(property),category=[exposed.propertyCategory||exposed.propertyType,exposed.configuration].filter(v=>typeof v==='string'&&v.trim()).join(' · '),price=propertyPricing(exposed),priceText=price.amount===null?'':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(price.amount)+(price.monthly?' / month':'');
+ const recordId=randomUUID(),now=new Date(),data={id:recordId,type:'property_enquiry',source:'property_details_contact_owner',title:'Property enquiry',message,propertyId:id,propertyTitle:title,propertyAddress:location,userName:name,userPhone:phone,userEmail:email,timestamp:now,createdAt:now,updatedAt:now,isRead:false,priority:'medium'};
+ const escape=escapeHtml,details=[['Property',title],['Property ID',id],['Category',category],['Location',location],['Listed price',priceText],['Name',name],['Mobile',phone],['Email',email],['Message',message]].filter(([,value])=>value);
+ const html=details.map(([label,value])=>`<p><strong>${escape(label)}:</strong> ${escape(value)}</p>`).join('')+`<p><a href="tel:${phone}">Call customer</a> · <a href="https://wa.me/${phone.slice(1)}">Open WhatsApp</a></p>`;
+ const content=brandedEmail('New property enquiry',html,details.map(([label,value])=>`${label}: ${value}`).join('\n')+`\nCall: tel:${phone}\nWhatsApp: https://wa.me/${phone.slice(1)}`,{label:'View Property',path:`/property/${encodeURIComponent(id)}`});
+ const event:TransactionalEmailEvent={eventType:'enquiry.property_created',eventId:`${recordId}:created`,recipientRole:'admin',recipientEmail:process.env.ADMIN_EMAIL,propertyId:id,recordId,templateId:'property-enquiry',templateVersion:1,subject:`New Property Enquiry — ${title}`,...content,idempotencyKey:`enquiry:property:${recordId}:admin`};
+ const revision=JSON.stringify([title,location,category,priceText]);
+ const saved=await persistInquiry(request,data,Date.now(),[event],async tx=>{const current=(await tx.get(ref)).data();if(!current||!publicListing(current))throw new ApiError(404,'This property is no longer available');const publicCurrent=publicPropertyResponse({...current,id}),currentPrice=propertyPricing(publicCurrent),currentText=currentPrice.amount===null?'':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(currentPrice.amount)+(currentPrice.monthly?' / month':'');if(JSON.stringify([publicPropertyTitle(current),formatPublicPropertyLocation(current),[publicCurrent.propertyCategory||publicCurrent.propertyType,publicCurrent.configuration].filter(v=>typeof v==='string'&&v.trim()).join(' · '),currentText])!==revision)throw new ApiError(409,'Property details changed. Please refresh and try again.');});
+ if(!saved.duplicate)dispatchEmailOutbox([event]);return jsonResponse({success:true,duplicate:saved.duplicate},saved.duplicate?200:201);
 }
