@@ -7,7 +7,7 @@ export function dateText(value:unknown):string {
 }
 export function todayIST(now=new Date()){return new Date(now.getTime()+19800000).toISOString().slice(0,10);}
 export function dueDate(month:string,day:number){const [year,m]=month.split('-').map(Number);return `${month}-${String(Math.min(day,new Date(Date.UTC(year,m,0)).getUTCDate())).padStart(2,'0')}`;}
-export function ledgerStatus(row:ProductRecord,today:string){return row.status==='paid'?'Paid':row.dueDate&&row.dueDate<today?'Overdue':'Due';}
+export function ledgerStatus(row:ProductRecord,today:string){const overdue=!!row.dueDate&&row.dueDate<today;return row.status==='paid'?'Paid':row.status==='partial'?(overdue?'Partially Paid — Overdue':'Partially Paid'):overdue?'Overdue':'Due';}
 export function lifecycle(p:ProductRecord,requests:ProductRecord[]=[],visits:ProductRecord[]=[],offers:ProductRecord[]=[]) {
  const result:string[]=[];
  if(p.status==='inactive'||p.isActive===false)return ['Archived'];
