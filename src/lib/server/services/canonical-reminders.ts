@@ -21,11 +21,11 @@ export function reminderContent(property:Data,tenant:Data,event:CanonicalReminde
  const path=role==='admin'?`/admin?tab=rented&propertyId=${encodeURIComponent(property.id)}`:`/manage-property/${encodeURIComponent(property.id)}#${event.kind==='expiry'?'agreement':'rent'}`;
  return {subject,text,...brandedEmail(subject,'',event.kind==='expiry'?'Your agreement is approaching expiry. Review the dates and next steps below.':'Review the recorded rent balance and due date below. This reminder does not confirm a new payment.',{label:event.kind==='expiry'?'Review agreement':'Review rent',path},propertyEmailContext(property,[{label:'Security deposit',value:tenant.securityDeposit,format:'money'},{label:'Agreement starts',value:tenant.leaseStartDate,format:'date'},{label:'Agreement ends',value:tenant.leaseEndDate,format:'date'},{label:'Billing period',value:event.kind==='rent'?formatDisplayMonth(event.period):undefined},{label:'Rent amount',value:event.kind==='rent'?event.amount:undefined,format:'money'},{label:'Outstanding balance',value:event.kind==='rent'?event.outstanding:undefined,format:'money'},{label:event.kind==='rent'?'Due date':'Agreement expiry',value:event.dueDate,format:'date'}],{audience:role,greeting:role==='owner'?property.ownerName:role==='tenant'?[tenant.firstName,tenant.lastName].filter(Boolean).join(' '):undefined,status:event.kind==='rent'?(event.status==='partial'?'Partially paid':remaining<0?'Overdue':'Unpaid'):'Expiring',preheader:text},{legacyAddressFormat:addressFormatVersion!==1})),path};
 }
-async function verifiedEmail(uid:string,tx:FirebaseFirestore.Transaction){
- if(!uid)return '';
- const doc=await tx.get(getDatabase().collection(COLLECTIONS.users).doc(uid));if(!doc.exists||doc.data()?.isActive===false)return '';
- try{const account=await getFirebaseAdminAuth().getUser(uid);return !account.disabled&&account.emailVerified&&emailPattern.test(account.email||'')?account.email!.toLowerCase():'';}
- catch(error){if((error as {code?:string}).code==='auth/user-not-found')return '';throw error;}
+async function reminderParticipant(uid:unknown,tx:FirebaseFirestore.Transaction){
+ if(typeof uid!=='string'||!uid||uid.includes('/'))return null;
+ const doc=await tx.get(getDatabase().collection(COLLECTIONS.users).doc(uid));if(!doc.exists||doc.data()?.isActive===false)return null;
+ try{const account=await getFirebaseAdminAuth().getUser(uid);if(account.disabled)return null;return {uid,email:account.emailVerified&&emailPattern.test(account.email||'')?account.email!.toLowerCase():''};}
+ catch(error){if((error as {code?:string}).code==='auth/user-not-found')return null;throw error;}
 }
 /** Every reminder and its participant notice commit together. No provider calls here. */
 export async function stageCanonicalTenancy(id:string,now=new Date()){
@@ -37,12 +37,12 @@ export async function stageCanonicalTenancy(id:string,now=new Date()){
   const memberships=await tx.get(db.collection(COLLECTIONS.tenants).where('propertyId','==',property.id).where('isActive','==',true).limit(2));
   const events=canonicalReminderPlan(property,tenant,memberships.docs.length,now);
   if(!events.length)return {staged:0,ambiguous:memberships.docs.length>1&&!!property.rentLedger&&!property.rentLedgersByTenancy?.[id]&&!tenant.rentLedger?1:0};
-  const ownerEmail=await verifiedEmail(property.ownerUID,tx);
-  const tenantUID=tenant.linkConfirmationRequired!==true?String(tenant.userUID||''):'';
-  const tenantEmail=tenantUID?await verifiedEmail(tenantUID,tx):'';
+  const owner=await reminderParticipant(property.ownerUID,tx);
+  const tenantUID=tenant.linkConfirmationRequired!==true?tenant.userUID:'';
+  const participant=await reminderParticipant(tenantUID,tx);
   const writes:Array<()=>void>=[];let staged=0;
   for(const event of events){
-   const recipients=[...(ownerEmail?[{uid:property.ownerUID,email:ownerEmail,role:'owner'}]:[]),...(tenantEmail&&tenantUID!==property.ownerUID?[{uid:tenantUID,email:tenantEmail,role:'tenant'}]:[])];
+   const recipients=[...(owner?[{...owner,role:'owner'}]:[]),...(participant&&participant.uid!==property.ownerUID?[{...participant,role:'tenant'}]:[])];
    if(event.kind==='rent'&&event.offset===-7)recipients.push({uid:'',email:(process.env.ADMIN_EMAIL||'').trim().toLowerCase(),role:'admin'});
    for(const recipient of recipients){
     const eventType=event.kind==='rent'?'rent.reminder':'agreement.expiry_reminder';
@@ -52,9 +52,10 @@ export async function stageCanonicalTenancy(id:string,now=new Date()){
     const delivery=await tx.get(deliveryRef),notice=await tx.get(noticeRef);
     const content=reminderContent(property,tenant,event,recipient.role,now);
     const mail:TransactionalEmailEvent={eventType,eventId,recipientUID:recipient.uid||undefined,recipientRole:recipient.role,recipientEmail:recipient.email,propertyId:property.id,recordId:property.id,templateId:event.kind==='rent'?'rent-reminder':'agreement-expiry-reminder',templateVersion:2,subject:content.subject,html:content.html,text:content.text,idempotencyKey:key,canonicalReminder:true,propertyAddressFormatVersion:1,tenancyId:id,rentPeriod:event.period,agreementVersion:event.agreementVersion,scheduledFor:event.scheduledFor,reminderOffset:event.offset,reminderDueDate:event.dueDate,reminderAmount:event.amount};
-    if(!delivery.exists)writes.push(()=>writeEmailOutbox(tx,[mail]));
-    if(!notice.exists)writes.push(()=>tx.create(noticeRef,{id:noticeId,type:event.kind==='rent'?'rent_reminder':'agreement_expiry',title:content.subject,message:content.text,propertyId:property.id,tenantId:id,userId:recipient.uid,eventId,emailDeliveryId:deliveryId,emailStatus:recipient.email?'queued':'unconfigured',participantReminder:recipient.role!=='admin',propertyActivity:true,lifecycle:true,participantUIDs:recipient.uid?[recipient.uid]:[],destination:content.path,status:event.status,timestamp:now,createdAt:now,updatedAt:now,isRead:false,readByUIDs:[]}));
-    if(!delivery.exists||!notice.exists)staged++;
+    const wantsEmail=!!recipient.email||recipient.role==='admin';
+    if(wantsEmail&&!delivery.exists)writes.push(()=>writeEmailOutbox(tx,[mail]));
+    if(!notice.exists)writes.push(()=>tx.create(noticeRef,{id:noticeId,type:event.kind==='rent'?'rent_reminder':'agreement_expiry',title:content.subject,message:content.text,propertyId:property.id,tenantId:id,userId:recipient.uid,eventId,emailDeliveryId:wantsEmail?deliveryId:'',emailStatus:recipient.email?'queued':recipient.role==='admin'?'unconfigured':'not_requested',participantReminder:recipient.role!=='admin',propertyActivity:true,lifecycle:true,participantUIDs:recipient.uid?[recipient.uid]:[],destination:content.path,status:event.status,timestamp:now,createdAt:now,updatedAt:now,isRead:false,readByUIDs:[]}));
+    if(wantsEmail&&!delivery.exists||!notice.exists)staged++;
    }
   }
   // Transaction reads finish before any intent or notification write.
