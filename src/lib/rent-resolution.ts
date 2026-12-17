@@ -51,13 +51,36 @@ export function resolveRent(property: RecordData, dueDate: string, tenant?: Reco
   }
   return validPropertyMoney(String(contract.monthlyRent))?{amount:String(contract.monthlyRent),source:'legacy',dueDate}:unavailable;
 }
-export function rentForBillingPeriod(property: RecordData, period: string, tenant?: RecordData): ResolvedRent {
-  const record=rentContract(property,tenant), snapshots=Array.isArray(record.rentAgreementSnapshots)?record.rentAgreementSnapshots:[];
+function rentDueCandidates(record:RecordData,period:string) {
+  const snapshots=Array.isArray(record.rentAgreementSnapshots)?record.rentAgreementSnapshots:[];
   // Use each contract's actual due day, not an arbitrary day within the month.
   const candidates=new Set<string>();
   for(const contract of [...snapshots,record]){const day=billingDueDate(period,contract.paymentDueDate),from=rentDate(contract.rentEffectiveFrom||contract.agreementStartDate),to=rentDate(contract.effectiveUntil||contract.agreementEndDate);if(day&&(!from||day>=from)&&(!to||day<=to))candidates.add(day);}
+  return candidates;
+}
+export function rentForBillingPeriod(property: RecordData, period: string, tenant?: RecordData): ResolvedRent {
+  const record=rentContract(property,tenant),candidates=rentDueCandidates(record,period);
   if(candidates.size!==1)return {amount:null,source:'unavailable',dueDate:candidates.size?'':billingDueDate(period,record.paymentDueDate)};
   return resolveRent(property,[...candidates][0],tenant);
+}
+/** Resolve a billing period only when both the current day and due date have
+ * exactly one dated agreement. Invalid or overlapping history fails closed. */
+export function paymentRentPeriod(property:RecordData,tenant:RecordData,period:string,today=localRentDate(property)) {
+ const record=rentContract(property,tenant),snapshots=Array.isArray(record.rentAgreementSnapshots)?record.rentAgreementSnapshots:[];
+ const contracts=[...snapshots,record].map((c:RecordData)=>({record:c,start:rentDate(c.rentEffectiveFrom||c.agreementStartDate),end:rentDate(c.effectiveUntil||c.agreementEndDate)}));
+ if(!rentDate(today)||contracts.some(c=>!c.start||!c.end||c.start>c.end))return {state:'review' as const,reason:'invalid_history' as const,diagnostic:'AGREEMENT_DATES_INVALID' as const};
+ const ordered=[...contracts].sort((a,b)=>a.start.localeCompare(b.start));
+ if(ordered.some((c,i)=>i>0&&c.start<=ordered[i-1].end))return {state:'review' as const,reason:'invalid_history' as const,diagnostic:'AGREEMENT_OVERLAP' as const};
+ const active=contracts.filter(c=>c.start<=today&&today<=c.end);
+ if(active.length!==1)return {state:(today<ordered[0].start?'not_started':today>ordered[ordered.length-1].end?'ended':'review') as 'not_started'|'ended'|'review',start:ordered[0].start,diagnostic:(today<ordered[0].start?'AGREEMENT_NOT_STARTED':today>ordered[ordered.length-1].end?'AGREEMENT_ENDED':'AGREEMENT_GAP') as 'AGREEMENT_NOT_STARTED'|'AGREEMENT_ENDED'|'AGREEMENT_GAP'};
+ if(period<ordered[0].start.slice(0,7)||period>ordered[ordered.length-1].end.slice(0,7))return {state:'outside' as const,diagnostic:'PERIOD_OUTSIDE_AGREEMENT' as const};
+ const resolved=rentForBillingPeriod(property,period,tenant);
+ if(!resolved.amount||!resolved.dueDate){const candidates=rentDueCandidates(record,period),relevant=contracts.filter(c=>c.start.slice(0,7)<=period&&c.end.slice(0,7)>=period);const diagnostic=candidates.size>1?'CONFLICTING_DUE_DATES':candidates.size===0?(relevant.some(c=>!billingDueDate(period,c.record.paymentDueDate))?'DUE_DAY_UNAVAILABLE':'PERIOD_OUTSIDE_AGREEMENT'):'RENT_TERMS_UNAVAILABLE';return {state:'review' as const,diagnostic};}
+ const matches=contracts.filter(c=>c.start<=resolved.dueDate&&resolved.dueDate<=c.end);
+ if(matches.length!==1)return {state:'review' as const,diagnostic:'AGREEMENT_COVERAGE_UNAVAILABLE' as const};
+ const contract=matches[0],contractVersion=Number(contract.record.version??contract.record.rentTermsVersion??0);
+ if(!Number.isSafeInteger(contractVersion)||contractVersion<0)return {state:'review' as const,diagnostic:'AGREEMENT_VERSION_INVALID' as const};
+ return {state:'eligible' as const,resolved,start:ordered[0].start,contractStart:contract.start,contractEnd:contract.end,contractVersion};
 }
 /** New proposal only; never synthesize schedules for historical records. */
 export function buildRenewalSchedule(terms: RecordData): RentScheduleRow[] {

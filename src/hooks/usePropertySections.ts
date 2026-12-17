@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
 
-export const propertySections=['overview','pending-connections','relationships','rent','agreement','documents','maintenance','inspection','reports','visits','negotiation','activity'];
+export const propertySections=['overview','pending-connections','relationships','agreement','documents','maintenance','inspection','reports','visits','negotiation','activity'];
 
 /** Existing anchors remain native links; observing sections never reads account data. */
 export function usePropertySections(propertyId:string|undefined,ready:boolean){
@@ -28,7 +28,7 @@ export function usePropertySections(propertyId:string|undefined,ready:boolean){
     measure();
     const resize=typeof ResizeObserver!=='undefined'?new ResizeObserver(measure):undefined;
     if(header)resize?.observe(header);resize?.observe(bar);
-    const hash=()=>{const id=window.location.hash.slice(1);if(!propertySections.includes(id))return;setActive(id);const target=page.querySelector<HTMLElement>('#'+id);target?.scrollIntoView({block:'start',behavior:'auto'});target?.focus({preventScroll:true});};hash();
+    const hash=()=>{const hashId=window.location.hash.slice(1),id=hashId==='rent'?'overview':hashId;if(!propertySections.includes(id))return;setActive(id);const target=page.querySelector<HTMLElement>('#'+id);target?.scrollIntoView({block:'start',behavior:'auto'});target?.focus({preventScroll:true});};hash();
     window.addEventListener('resize',measure);window.addEventListener('hashchange',hash);
     return()=>{observer?.disconnect();resize?.disconnect();window.removeEventListener('resize',measure);window.removeEventListener('hashchange',hash);};
   },[propertyId,ready]);

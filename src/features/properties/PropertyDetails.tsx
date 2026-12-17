@@ -1,4 +1,5 @@
 "use client";
+import {rentPaymentActivityDestination} from '@/lib/rent-payment-activity';
 import ContactOwnerEnquiry from './ContactOwnerEnquiry';
 import {hideDuplicateTenantRentSchedule} from '@/lib/property-details-presentation';
 import {propertyPricing, propertyAreaText, propertyOccupancy} from '@/lib/property-presentation';
@@ -62,6 +63,7 @@ interface RaisedRequest {
   title: string;
   message: string;
   propertyId: string;
+  destination?: string;
   userId?: string;
   userName?: string;
   userEmail?: string;
@@ -374,10 +376,10 @@ const PropertyDetails = () => {
           'other_service_request',
           'agreement_renewal',
           'agreement_termination',
-          'document_upload','review','tenant_confirmed','tenant_assigned','rental_terms_changed'
+          'document_upload','review','tenant_confirmed','tenant_assigned','rental_terms_changed','rent_reminder'
         ];
         const filteredRequests = Array.isArray(data)
-          ? data.filter((req: RaisedRequest) => requestTypes.includes(req.type)||req.type.startsWith('agreement_renew'))
+          ? data.filter((req: RaisedRequest) => requestTypes.includes(req.type)||req.type.startsWith('agreement_renew')||!!rentPaymentActivityDestination(req,id))
           : [];
         setRaisedRequests(filteredRequests);
       }
@@ -938,14 +940,14 @@ const PropertyDetails = () => {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {raisedRequests.filter(req => currentUserRole === 'admin' || isOwner || req.userId === user?.uid || req.tenantEmail === user?.email || req.ownerEmail === user?.email).length === 0 ? (
+                {raisedRequests.filter(req => currentUserRole === 'admin' || isOwner || req.userId === user?.uid || req.tenantEmail === user?.email || req.ownerEmail === user?.email || !!rentPaymentActivityDestination(req,propertyId||'')).length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground bg-muted/10 rounded-lg border border-dashed">
                     <ClipboardList className="h-8 w-8 mx-auto mb-3 text-muted-foreground/50" />
                     <p>No service requests found for this property.</p>
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {raisedRequests.filter(req => currentUserRole === 'admin' || isOwner || req.userId === user?.uid || req.tenantEmail === user?.email || req.ownerEmail === user?.email).map((request, index) => {
+                    {raisedRequests.filter(req => currentUserRole === 'admin' || isOwner || req.userId === user?.uid || req.tenantEmail === user?.email || req.ownerEmail === user?.email || !!rentPaymentActivityDestination(req,propertyId||'')).map((request, index) => {
                       const getRequestTypeLabel = (type: string) => {
                         switch (type) {
                           case 'service_request': return 'Service Request';
@@ -1066,6 +1068,9 @@ const PropertyDetails = () => {
                               <p className="text-sm">{request.message}</p>
                             </div>
                           )}
+
+                          {request.type==='rent_reminder'&&request.userId===user?.uid&&request.propertyId===propertyId&&typeof request.destination==='string'&&request.destination.startsWith(`/property/${encodeURIComponent(propertyId||'')}/payments?tenancyId=`)&&/^[A-Za-z0-9_%.-]+$/.test(request.destination.split('tenancyId=')[1]||'')&&<a className="mt-3 inline-flex min-h-11 items-center underline" href={request.destination}>Mark Rent as Paid</a>}
+                          {rentPaymentActivityDestination(request,propertyId||'')&&<a className="mt-3 inline-flex min-h-11 items-center underline" href={rentPaymentActivityDestination(request,propertyId||'')!}>View Payment</a>}
 
                           {(request.adminRemarks || request.adminImage) && (
                             <div className="mt-3 pt-3 border-t bg-blue-50/50 p-3 rounded-lg border border-blue-100">

@@ -110,11 +110,9 @@
 .summaryGrid dt { font-size: .8125rem; color: #626d7d; }
 .summaryGrid dd { margin: 4px 0 0; font-size: .9375rem; font-weight: 600; }
 .inlineActions { display: flex; flex-wrap: wrap; gap: 12px 24px; }
-.disclosure, .ledgerForm { margin-top: 12px; border-top: 1px solid var(--hub-line); }
-.disclosure > summary, .ledgerForm > summary { padding: 10px 0; min-height: 44px; cursor: pointer; font-weight: 600; font-size: .875rem; }
-.disclosure[open] > summary, .ledgerForm[open] > summary { margin-bottom: 10px; }
-.ledgerForm form { min-width: 0; }
-.ledgerForm :is(input,select) { width: 100%; min-width: 0; min-height: 44px; margin-top: 5px; }
+.disclosure { margin-top: 12px; border-top: 1px solid var(--hub-line); }
+.disclosure > summary { padding: 10px 0; min-height: 44px; cursor: pointer; font-weight: 600; font-size: .875rem; }
+.disclosure[open] > summary { margin-bottom: 10px; }
 .hub button { min-height: 44px; white-space: normal; }
 .timeline { list-style: none; padding: 0; margin: 12px 0 0; }
 .timeline li { padding: 10px 0 10px 14px; border-left: 2px solid var(--hub-line); }
@@ -125,8 +123,7 @@
   .headerLine { align-items: flex-start; flex-direction: column; gap: 8px; }
   .hub .sectionNav { gap: 4px 12px; }
   .hub .hubSection { padding: 16px 0; }
-  .ledgerForm form { grid-template-columns: minmax(0,1fr); }
-  .hub .headerLine button, .ledgerForm button { width: 100%; }
+  .hub .headerLine button { width: 100%; }
 }
 @media(prefers-reduced-motion: reduce) { .hub .sectionNav { scroll-behavior: auto; } }
 .hub summary { min-height: 44px; cursor: pointer; }

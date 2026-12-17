@@ -31,8 +31,9 @@ export function transactionalAction(event:string,role:string,propertyId?:string,
  if(/^enquiry\./.test(event)&&role==='agent')return {label:'Review assigned enquiry',path:'/manage-property'+(r?'?enquiry='+r:'')+'#assigned-enquiries'};
  if(/^negotiation\./.test(event))return {label:'Review offer',path:role==='owner'&&hub?hub+(r?'?offer='+r:'')+'#negotiation':'/manage-property'+(r?'?offer='+r:'')+'#assigned-offers'};
  if(!hub)return original;
+ if(event==='tenancy.rent_payment_requested'||event==='tenancy.rent_payment_reviewed')return {label:'View rent payments',path:'/property/'+p+'/payments'};
  if(/^relationship\.|^tenancy\.tenant/.test(event))return {label:/linked/.test(event)?'View My Tenancy':'Review tenancy',path:hub+'#relationships'};
- const section=/^agreement\./.test(event)?'agreement':/^rent\.|^tenancy\.rental/.test(event)?'rent':/^maintenance\./.test(event)?'maintenance':/^document\./.test(event)?'documents':/^inspection\./.test(event)?'inspection':/^review\./.test(event)?'reports':/^owner_verification\./.test(event)?'relationships':'activity';
+ const section=/^agreement\./.test(event)?'agreement':/^rent\.|^tenancy\.rental/.test(event)?'overview':/^maintenance\./.test(event)?'maintenance':/^document\./.test(event)?'documents':/^inspection\./.test(event)?'inspection':/^review\./.test(event)?'reports':/^owner_verification\./.test(event)?'relationships':'activity';
  return {label:original?.label||'Review property details',path:hub+(/^maintenance\./.test(event)&&r?'?request='+r:'')+'#'+section};
 }
 

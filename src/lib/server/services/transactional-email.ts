@@ -17,7 +17,7 @@ import {rentForBillingPeriod} from '@/lib/rent-resolution';
 import {normalizeEmailAddress} from '@/lib/email-address';
 import {currentConnectionState} from '@/lib/relationship-link-state';
 
-export type TransactionalEmailEvent={propertyActivity?:boolean;canonicalReminder?:boolean;propertyAddressFormatVersion?:number;
+export type TransactionalEmailEvent={propertyActivity?:boolean;canonicalReminder?:boolean;propertyAddressFormatVersion?:number;paymentLinkVersion?:number;
   eventType:string;eventId:string;recipientUID?:string;recipientRole:string;recipientEmail?:string;
   propertyId?:string;recordId?:string;templateId:string;templateVersion:number;
   subject:string;html:string;text:string;idempotencyKey?:string;
@@ -103,6 +103,9 @@ async function deliver(id:string) {
     const recipient=s(value.recipientEmail)||(value.recipientRole==='admin'?process.env.ADMIN_EMAIL||'':'');
     if(value.recipientRole==='admin'&&!emailPattern.test(recipient))throw new EmailConfigurationError('ADMIN_EMAIL must be a valid recipient address');
     if(value.eventType==='visit.reminder'&&!await visitReminderIsCurrent(value,new Date())){await finish({status:'cancelled',errorSummary:'Visit reminder is no longer applicable',updatedAt:new Date(),deliveryLease:'',deliveryLeaseUntil:now});return 'skipped';}
+    // The provider call cannot be atomic with Firestore. Recheck after all other
+    // delivery work to narrow (but not eliminate) the final check-to-send race.
+    if(value.canonicalReminder){const latest=await (await import('./canonical-reminders')).refreshCanonicalReminder(value,new Date());if(!latest){await finish({status:'cancelled',errorSummary:'Reminder is no longer applicable',updatedAt:new Date(),deliveryLease:'',deliveryLeaseUntil:now});return 'skipped';}if(['subject','html','text','recipientEmail'].some(key=>value![key]!==latest[key])){if(value.firstAttemptAt)throw new Error('Delivery reconciliation required');const retry=new Date(Date.now()+5*60*1000);await finish({status:'failed',firstAttemptAt:null,recoveryAt:retry,nextRetryAt:retry,updatedAt:new Date(),errorSummary:'Reminder changed before delivery; retry pending',deliveryLease:'',deliveryLeaseUntil:now});return 'deferred';}}
     const provider=await sendEmail({to:recipient,subject:s(value.subject),html:s(value.html),text:s(value.text)},s(value.idempotencyKey));
     await finish({status:'sent',sentAt:now,lastAttemptAt:now,updatedAt:now,retryCount:Number(value.retryCount||0)+1,errorSummary:'',failureCategory:'',providerMessageId:provider.id||'',deliveryLease:'',deliveryLeaseUntil:now});return 'sent';
   }catch(error){

@@ -1,4 +1,4 @@
-import {localRentDate, rentForBillingPeriod, rentDate} from './rent-resolution';
+import {localRentDate, rentForBillingPeriod, rentDate, rentContract, paymentRentPeriod} from './rent-resolution';
 export type ReminderRecord=Record<string,any>;
 export const RENT_OFFSETS=[7,1,0,-1,-3,-7];
 export const CATCH_UP_DAYS=3;
@@ -26,7 +26,9 @@ export function canonicalReminderPlan(property:ReminderRecord,tenant:ReminderRec
  for(const delta of [-1,0,1]){
   const period=new Date(Date.UTC(year,month-1+delta,15)).toISOString().slice(0,7),balance=rentBalance(property,tenant,period,activeCount);
   if(!balance.outstanding||Number(balance.outstanding)<=0||!balance.dueDate)continue;
-  const start=rentDate(tenant.leaseStartDate||property.agreementStartDate),end=rentDate(tenant.leaseEndDate||property.agreementEndDate);if(start&&balance.dueDate<start||end&&balance.dueDate>end)continue;
+  const history=rentContract(property,tenant).rentAgreementSnapshots;
+  if(Array.isArray(history)&&history.length){const coverage=paymentRentPeriod(property,tenant,period,today);if(coverage.state!=='eligible'||coverage.contractStart>today)continue;}
+  else{const start=rentDate(tenant.leaseStartDate||property.agreementStartDate),end=rentDate(tenant.leaseEndDate||property.agreementEndDate);if(start&&balance.dueDate<start||end&&balance.dueDate>end)continue;}
   const point=latest(balance.dueDate,RENT_OFFSETS);if(!point)continue;
   result.push({kind:'rent',period,dueDate:balance.dueDate,...point,amount:balance.amount!,outstanding:balance.outstanding,status:balance.status,agreementVersion:version});
  }

@@ -4,8 +4,8 @@ const app=isolated(),links=require('../scripts/preview-transactional-emails.cjs'
 for(const [event,role,expected] of [
  ['relationship.tenant_linked','tenant','/manage-property/P#relationships'],
  ['agreement.renewed','owner','/manage-property/P#agreement'],
- ['rent.payment_recorded','tenant','/manage-property/P#rent'],
- ['tenancy.rental_terms_updated','owner','/manage-property/P#rent'],
+ ['rent.payment_recorded','tenant','/manage-property/P#overview'],
+ ['tenancy.rental_terms_updated','owner','/manage-property/P#overview'],
  ['maintenance.updated','requester','/manage-property/P?request=R#maintenance'],
  ['document.uploaded','tenant','/attach-documents/P?document=R'],
  ['inspection.updated','owner','/manage-property/P#inspection'],

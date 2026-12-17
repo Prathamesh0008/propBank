@@ -99,7 +99,7 @@ export async function propertyHub(request:Request){
   }
   const remaining=Math.ceil((Date.parse(String(p.agreementEndDate).slice(0,10))-Date.parse(today))/86400000);
   if(active&&remaining>=0&&remaining<=90)add(`Agreement expires in ${remaining} days`,`/renew-agreement/${p.id}`);
-  if(active)for(const row of ledger)if(row.displayStatus!=='Paid'&&Number(row.expectedRent)>0&&row.dueDate<=today)add(`${row.displayStatus} rent: ${row.month} (payment not recorded)`,`${path}#rent`);
+  if(active)for(const row of ledger)if(row.displayStatus!=='Paid'&&Number(row.expectedRent)>0&&row.dueDate<=today)add(`${row.displayStatus} rent: ${row.month} (payment not recorded)`,`${path}#overview`);
   for(const r of requests)if(!r.isArchived&&['pending','in_progress'].includes(r.status))add(`Unresolved request: ${r.serviceName}`,`${path}#maintenance`);
   for(const v of visits)if(v.status==='scheduled'&&!v.isCompleted)add(`${epoch(v.visitDate)>=Date.now()?'Upcoming visit':'Visit outcome not recorded'}: ${v.title}`,`${path}#visits`);
   for(const n of offers){const actionable=role==='owner'&&['offered','proposed'].includes(n.status)||n.customerUID===user.uid&&['owner_approved','countered'].includes(n.status)||user.role==='admin'&&['offered','accepted'].includes(n.status)||n.brokerUID===user.uid&&n.status==='offered';if(actionable)add(`Negotiation awaiting action: ${n.status}`,`${path}#negotiation`);}

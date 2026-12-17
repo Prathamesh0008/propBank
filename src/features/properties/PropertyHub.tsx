@@ -4,7 +4,7 @@ import {hubMoney,hubLabel,hubEventLabel} from '@/lib/property-hub-presentation';
 import {hasEligibleAgreement} from '@/lib/agreement-eligibility';
 import {useEmailTarget} from '@/hooks/useEmailTarget';
 import {formatPropertyAddress} from '@/lib/property-address';
-import {formatDisplayDate, formatDisplayMonth, formatDisplayDateTime} from '@/lib/date-format';
+import {formatDisplayDate, formatDisplayDateTime} from '@/lib/date-format';
 
 import PendingConnections from "./PendingConnections";
 import hubStyles from "./PropertyHub.module.css";
@@ -25,7 +25,6 @@ import { Input } from "@/ui/input";
 import { Badge } from "@/ui/badge";
 import { ServiceRequestHistory } from "@/features/services/ServiceRequestWorkflow";
 import NegotiationPanel from "@/features/negotiations/NegotiationPanel";
-import AmountInWords from "@/components/AmountInWords";
 import { SUPPORTING_DOCUMENT_TYPES } from "@/lib/supporting-documents";
 
 export interface HubResponse {
@@ -253,15 +252,11 @@ function Checklist({ items }: { items: Array<[string, boolean|null, string]> }) 
 export default function PropertyHub() {
   const { propertyId } = useParams<{ propertyId: string }>(),
     { user } = useAuth();
-  const [billingMonth,setBillingMonth]=useState("");
-  const [ledgerTenancy, setLedgerTenancy] = useState('');
-  const query = useProductHub(propertyId,billingMonth||undefined,'',ledgerTenancy);
+  const query = useProductHub(propertyId);
   const sections=usePropertySections(propertyId,!!query.data);
   const [failure, setFailure] = useState(""),
     [feedback, setFeedback] = useState(""),
-    [busy, setBusy] = useState(false),
-    [ledgerAmount, setLedgerAmount] = useState<string | null>(null),
-    [ledgerPaymentStatus, setLedgerPaymentStatus] = useState<string | null>(null);
+    [busy, setBusy] = useState(false);
   if (query.isLoading)
     return (
       <main className="p-6" role="status">
@@ -290,25 +285,7 @@ export default function PropertyHub() {
     setBusy(true);
     const form = new FormData(event.currentTarget);
     try {
-      await workflowRequest(
-        "property-hub",
-        action === "internal_note"
-          ? { propertyId, action, note: form.get("note") }
-          : {
-              propertyId,
-              action,
-              version: h.ledgerVersion,
-              month: form.get("month"),
-              expectedRent: Number(form.get("expectedRent")),
-              dueDate: form.get("dueDate"),
-              status: form.get("status"),
-              ...(ledgerTenancy?{tenancyId:ledgerTenancy}:{}),
-              ...(form.get("status")==='partial'?{amountPaid:Number(form.get("amountPaid"))}:{}),
-              receiptId: form.get("receiptId") || "",
-              notes: form.get("notes") || "",
-            },
-        "PATCH",
-      );
+      await workflowRequest("property-hub", { propertyId, action, note: form.get("note") }, "PATCH");
       setFeedback("Tracking saved.");
       await query.refetch();
     } catch (error) {
@@ -318,14 +295,6 @@ export default function PropertyHub() {
       setBusy(false);
     }
   }
-  const month = billingMonth || h.rentMonth,
-    current = h.ledger.find((r: ProductRecord) => r.month === month && (ledgerTenancy?r.tenancyId===ledgerTenancy:!r.tenancyId)) || {};
-  const paymentStatus=ledgerPaymentStatus??current.status??'due';
-  const ledgerTenancies:ProductRecord[]=h.ledgerTenancies||[];
-  const displayedLedgerAmount =
-    ledgerAmount === null
-      ? String(current.expectedRent ?? h.rentSuggestion?.amount ?? "")
-      : ledgerAmount;
   return (
     <main ref={sections.root} className={`${hubStyles.hub} mx-auto max-w-6xl px-4 py-8 space-y-7`}>
       <Link className="underline" to="/manage-property">
@@ -350,7 +319,7 @@ export default function PropertyHub() {
         )}
       </header>
       <nav ref={sections.nav} aria-label="Property sections" className={hubStyles.sectionNav}>
-        {propertySections.map(section=><a key={section} href={`#${section}`} aria-current={sections.active===section?'location':undefined} onClick={event=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();sections.navigate(section);}}>{({relationships:'Owner & Tenant',rent:'Rent Ledger',agreement:'Agreement',reports:'TDS & Receipts'} as Record<string,string>)[section]||hubLabel(section.replaceAll('-',' '))}</a>)}
+        {propertySections.map(section=><a key={section} href={`#${section}`} aria-current={sections.active===section?'location':undefined} onClick={event=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();sections.navigate(section);}}>{({relationships:'Owner & Tenant',agreement:'Agreement',reports:'TDS & Receipts'} as Record<string,string>)[section]||hubLabel(section.replaceAll('-',' '))}</a>)}
       </nav>
       {failure && (
         <p role="alert" className="text-destructive">
@@ -399,136 +368,6 @@ export default function PropertyHub() {
           <Link className="underline" to={`/add-tenant/${p.id}`}>
             Manage Tenancy
           </Link>
-        )}
-      </section>
-      <section data-hub-section tabIndex={-1} id="rent" className={`${hubStyles.hubSection} p-4 space-y-4`}>
-        <h2 className="text-xl font-semibold">Rent ledger</h2>
-        <p className={hubStyles.muted}>Payment status is recorded by the Owner or Admin. A receipt alone does not confirm payment.</p>
-        {h.ledger.length ? (
-          h.ledger.map((r: ProductRecord) => (
-            <article className="border rounded p-3 break-words" key={`${r.tenancyId||'shared'}:${r.month}`}>
-              <strong>
-                {formatDisplayMonth(r.month)} · {hubLabel(r.displayStatus)}
-              </strong>
-              {r.tenancyId&&<p>{ledgerTenancies.find(t=>t.id===r.tenancyId)?.name||'Your tenancy'}</p>}
-              {r.ledgerSource==='shared'&&ledgerTenancies.length>1&&<p>Shared legacy record — tenancy not assigned.</p>}
-              <p>
-                Expected rent: {hubMoney(r.expectedRent)} · Due: {formatDisplayDate(r.dueDate)}
-              </p>
-              {typeof r.amountPaid==='number'&&<p>Recorded payment: {hubMoney(r.amountPaid)}{typeof r.outstandingBalance==='number'&&<> · Outstanding: {hubMoney(r.outstandingBalance)}</>}</p>}
-              {r.derived&&<p className={hubStyles.muted}>Scheduled rent; no payment recorded.</p>}
-              {r.notes&&!r.derived&&<p>{r.notes}</p>}
-              {r.receiptId &&
-                h.documents.find(
-                  (d: ProductRecord) => d.id === r.receiptId,
-                ) && (
-                  <a
-                    className="underline"
-                    href={
-                      h.documents.find(
-                        (d: ProductRecord) => d.id === r.receiptId,
-                      ).fileUrl
-                    }
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open receipt
-                  </a>
-                )}
-            </article>
-          ))
-        ) : (
-          <p>{h.role==='tenant'?'No tenancy-specific rent records are available.':'No rent months recorded. Add supplied terms to track a month.'}</p>
-        )}
-        {(h.role === "owner" || h.role === "admin") && (
-          <details className={hubStyles.ledgerForm}><summary>Add or Edit Rent Record</summary><form
-            key={`${h.ledgerVersion}:${month}:${ledgerTenancy}`}
-            className="grid gap-3 sm:grid-cols-2"
-            onSubmit={(e) => save(e, "rent_ledger")}
-          >
-            {ledgerTenancies.length>1&&<label>Tenancy<select required aria-label="Tenancy" className="border rounded h-10 w-full" value={ledgerTenancy} onChange={event=>{setLedgerTenancy(event.target.value);setLedgerAmount(null);setLedgerPaymentStatus(null);}}><option value="">Select tenancy</option>{ledgerTenancies.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
-            {ledgerTenancies.length===1&&<label>Ledger<select aria-label="Ledger" className="border rounded h-10 w-full" value={ledgerTenancy} onChange={event=>{setLedgerTenancy(event.target.value);setLedgerAmount(null);setLedgerPaymentStatus(null);}}><option value="">Property ledger</option><option value={ledgerTenancies[0].id}>{ledgerTenancies[0].name}</option></select></label>}
-            {h.ledgerTenanciesIncomplete&&<p role="alert">Tenancy list is incomplete. Contact an administrator before editing rent.</p>}
-            <label>
-              Rent month
-              <Input
-                required
-                type="month"
-                name="month"
-                defaultValue={month}
-                onChange={(event) => {setBillingMonth(event.target.value);setLedgerAmount(null);setLedgerPaymentStatus(null);}}
-              />
-            </label>
-            <label>
-              Expected rent
-              <Input
-                required
-                type="number"
-                min="0"
-                step="0.01"
-                name="expectedRent"
-                value={displayedLedgerAmount}
-                onChange={(event) => setLedgerAmount(event.target.value)}
-              />
-              <AmountInWords amount={displayedLedgerAmount} />
-            </label>
-            <label>
-              Rent due date
-              <Input
-                required
-                type="date"
-                name="dueDate"
-                defaultValue={
-                  current.dueDate ||
-                  h.rentSuggestion?.dueDate || ""
-                }
-              />
-            </label>
-            <label>
-              Recorded payment status
-              <select
-                aria-label="Recorded payment status"
-                className="border rounded h-10 w-full"
-                name="status"
-                value={paymentStatus}
-                onChange={event=>setLedgerPaymentStatus(event.target.value)}
-              >
-                <option value="due">Due / Not recorded paid</option>
-                <option value="partial">Partially Paid</option>
-                <option value="paid">Paid — recorded by owner/admin</option>
-              </select>
-            </label>
-            {paymentStatus==='partial'&&<label>Amount paid<Input required type="number" min="0.01" step="0.01" name="amountPaid" defaultValue={current.amountPaid??''} /></label>}
-            <label>
-              Receipt document
-              <select
-                aria-label="Receipt document"
-                className="border rounded h-10 w-full"
-                name="receiptId"
-                defaultValue={current.receiptId || ""}
-              >
-                <option value="">No receipt attached</option>
-                {h.documents
-                  .filter(
-                    (d: ProductRecord) => d.documentType === "payment_receipt",
-                  )
-                  .map((d: ProductRecord) => (
-                    <option value={d.id} key={d.id}>
-                      {d.documentName}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Rent notes
-              <Input
-                maxLength={1000}
-                name="notes"
-                defaultValue={current.derived ? "" : current.notes || ""}
-              />
-            </label>
-            <Button disabled={busy||h.ledgerTenanciesIncomplete||(ledgerTenancies.length>1&&!ledgerTenancy)}>Save Rent Record</Button>
-          </form></details>
         )}
       </section>
       <section

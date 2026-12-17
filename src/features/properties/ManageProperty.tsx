@@ -17,7 +17,7 @@ import { propertyCategoryMatches } from '@/lib/client-workflows';
 import { apiFetch } from '@/lib/api-client';
 import SessionMediaImage from '@/components/SessionMediaImage';
 
-import { Building2, Plus, MoreVertical, Users, UserPlus, Eye, Edit, Archive, Wrench, Filter, Home, FileText, Star, Scale, Paperclip, RefreshCw, XCircle, Key, Search } from "lucide-react";
+import { Building2, Plus, MoreVertical, Users, UserPlus, Eye, Edit, Archive, Wrench, Filter, Home, FileText, Star, Scale, Paperclip, RefreshCw, XCircle, Key, Search, Wallet } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
 import { useNavigate, useSearchParams } from "@/lib/navigation";
@@ -25,7 +25,8 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { auth } from "../../firebase";
 import { User, onAuthStateChanged } from "firebase/auth";
 import { useUserProperties } from "../../hooks/useProperties";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {workflowRequest} from '@/lib/client-workflows';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +42,11 @@ import { useToast } from "@/hooks/use-toast";
 import { API_BASE_URL } from "../../utils/config";
 
 const priceFormatter=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
+
+function PaymentsMenuItem({propertyId,userId,onOpen}:{propertyId:string;userId:string;onOpen:()=>void}){
+ const query=useQuery({queryKey:['rent-payment-availability',userId,propertyId],queryFn:()=>workflowRequest<{eligible:boolean;reason?:string}>(`rent-payments?propertyId=${encodeURIComponent(propertyId)}&availability=1`),enabled:!!userId,retry:false,staleTime:0});
+ return <DropdownMenuItem disabled={!query.data?.eligible||query.isFetching} onClick={onOpen}><Wallet className="mr-2 h-4 w-4"/>Payments{(!query.data?.eligible||query.isFetching)&&<span className="ml-2 text-xs">{query.isFetching?'Checking…':query.data?.reason||'Confirmation needed.'}</span>}</DropdownMenuItem>;
+}
 
 interface SpouseInfo {
   firstName: string;
@@ -788,6 +794,7 @@ const ManageProperty = () => {
                                             <Eye className="h-4 w-4 mr-2" />
                                             View Details
                                           </DropdownMenuItem>
+                                          <PaymentsMenuItem propertyId={property.id} userId={user?.uid||""} onOpen={()=>navigate(`/property/${encodeURIComponent(property.id)}/payments`)}/>
                                           <DropdownMenuItem onClick={() => handleEdit(property.id)}>
                                             <Edit className="h-4 w-4 mr-2" />
                                             Edit Property
@@ -1017,6 +1024,7 @@ const ManageProperty = () => {
                                             <Eye className="h-4 w-4 mr-2" />
                                             View Details
                                           </DropdownMenuItem>
+                                          <PaymentsMenuItem propertyId={property.id} userId={user?.uid||""} onOpen={()=>navigate(`/property/${encodeURIComponent(property.id)}/payments`)}/>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem onClick={() => handleRequestServices(property.id)}>
                                             <Wrench className="h-4 w-4 mr-2" />
