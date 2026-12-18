@@ -49,7 +49,7 @@ export default function AdminNotificationFeed({onUnreadCount,onViewProperty,stat
   {query.data&&!query.data.items.length&&<p className={styles.empty}>No notifications in this view.</p>}
   <ol className={styles.notices}>{query.data?.items.map(n=><li key={n.id} className={!n.isRead?styles.unread:styles.read}>
    <div className={styles.noticeHeader}><span className={styles.type}>{n.type.replaceAll('_',' ').replaceAll('.',' ')}</span><span className={styles.readState}>{n.isRead?'Read':'Unread'}</span></div>
-   <h3>{n.title}</h3><p>{n.message}</p>
+   <h3>{n.title}</h3><p style={n.message.includes('\n')?{whiteSpace:'pre-line',overflowWrap:'anywhere'}:undefined}>{n.message}</p>
    <div className={styles.metadata}><time>{formatDisplayDateTime(n.timestamp,{timeZone:'Asia/Kolkata'})}</time>{n.emailStatus&&<span>Email: {emailLabels[n.emailStatus]||n.emailStatus.replaceAll('_',' ')}</span>}</div>
    <div className={styles.actions}>{n.destination&&<Button variant="ghost" size="sm" disabled={busy} onClick={()=>void openNotice(n)}>Open details</Button>}{!n.isRead&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void read(n.id)}>Mark as read</Button>}<details><summary>Internal reference</summary><p>{n.propertyId||'Historical reference unavailable'}</p></details></div>
   </li>)}</ol>

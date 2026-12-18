@@ -831,10 +831,6 @@ const ManageProperty = () => {
                                             <Scale className="h-4 w-4 mr-2" />
                                             Legal Services
                                           </DropdownMenuItem>
-                                          <DropdownMenuItem onClick={() => navigate(`/other-services/${property.id}`)}>
-                                            <Wrench className="h-4 w-4 mr-2" />
-                                            Other Related Services
-                                          </DropdownMenuItem>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem onClick={() => navigate(`/attach-documents/${property.id}`)}>
                                             <Paperclip className="h-4 w-4 mr-2" />
@@ -1034,10 +1030,6 @@ const ManageProperty = () => {
                                           <DropdownMenuItem disabled={!property.tenants?.some((tenant:any)=>tenant.isActive===true)} onClick={() => navigate(`/review/${property.id}`)}>
                                             <Star className="h-4 w-4 mr-2" />
                                             Review
-                                          </DropdownMenuItem>
-                                          <DropdownMenuItem onClick={() => navigate(`/other-services/${property.id}`)}>
-                                            <Wrench className="h-4 w-4 mr-2" />
-                                            Other Related Services
                                           </DropdownMenuItem>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem disabled={!hasEligibleAgreement(property)} onClick={() => navigate(`/renew-agreement/${property.id}`)}>

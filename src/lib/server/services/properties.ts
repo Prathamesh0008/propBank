@@ -35,6 +35,7 @@ import { uploadPropertyImages } from './property-images';
 import {prepareMediaBindings,restoreFileReferences} from './media';
 import {readObject} from './domain-contracts';
 import { propertyNotificationEvents, bestEffort, propertyCreatedEffects, propertyUpdatedEffects } from './property-effects';
+import {propertyChangeSummary,propertyChangesText} from './property-change-summary';
 import { prepareLink, stageLinks, validContact, throttleRelationshipAction } from './relationship-links';
 import {adminOwnerContact,type AdminOwnerContact} from '@/lib/admin-property-intake';
 import {activeFurnishedItems,supportsFurnishedChecklist} from '@/lib/property-furnishing';
@@ -481,7 +482,7 @@ async function writeProperty(id:string,updates:RecordData,user:Awaited<ReturnTyp
   const intents=create?candidates.map(claim=>({claimId:s(claim.id),email:claim.relationship==='owner'?(updates.reportedOwner as RecordData)?.email:(updates.tenants as RecordData[]|undefined)?.find(t=>t.id===claim.tenantId)?.email})):[];
   let invitationEvents:TransactionalEmailEvent[]=[];
   const participantIds:string[]=[];
-  const submittedUpdates={...updates};let committedUpdates:RecordData={};
+  const submittedUpdates={...updates},activityOperationId=randomUUID();let committedUpdates:RecordData={};
   const result=await db.runTransaction(async tx=>{
     const updates:RecordData={...submittedUpdates,...(Array.isArray(submittedUpdates.tenants)?{tenants:submittedUpdates.tenants.map((t:RecordData)=>({...t}))}:{})};
     invitationEvents=[];participantIds.length=0;
@@ -553,11 +554,12 @@ async function writeProperty(id:string,updates:RecordData,user:Awaited<ReturnTyp
     }
     const writeLinks=await stageLinks(tx,candidates,intents);invitationEvents=[...writeLinks.events];
     const tenantRefs=Array.isArray(updates.tenants)?await Promise.all((updates.tenants as RecordData[]).map(t=>tx.get(db.collection(COLLECTIONS.tenants).doc(s(t.id))))):[];
-    const lifecycle=await stageAdminLifecycle(tx,propertyLifecycleEvents(id,create?null:before.data()!,{...(before.data()||{}),...updates},user.uid,`property:${id}:${create?'created':randomUUID()}`).map(event=>event.type==='property_added'&&submission?.events.some(mail=>mail.recipientRole==='admin')?{...event,emailDelivery:submission.events.find(mail=>mail.recipientRole==='admin')}:event));invitationEvents.push(...lifecycle.events);
+    const changeSummary=!create&&user.uid===before.data()?.ownerUID?propertyChangesText(propertyChangeSummary(before.data()!,{...before.data(),...updates})):undefined;
+    const lifecycle=await stageAdminLifecycle(tx,propertyLifecycleEvents(id,create?null:before.data()!,{...(before.data()||{}),...updates},user.uid,`property:${id}:${create?'created':activityOperationId}`).map(event=>event.type==='property_added'&&submission?.events.some(mail=>mail.recipientRole==='admin')?{...event,emailDelivery:submission.events.find(mail=>mail.recipientRole==='admin')}:['property_pending_approval','rental_terms_changed'].includes(event.type)&&changeSummary!==undefined?{...event,changeSummary,changeStatus:s(updates.moderationStatus||before.data()?.moderationStatus)||'updated'}:event));invitationEvents.push(...lifecycle.events);
     const participants=await stagePropertyParticipantEvents(tx,create?null:before.data()!,{...(before.data()||{}),...updates,id},updates);participantIds.push(...participants.ids);
     const meaningful=!create&&Object.entries(updates).some(([key,value])=>!['id','updatedAt','agreementHistory','rentTermsVersion','tenancyRevision'].includes(key)&&JSON.stringify(before.data()?.[key])!==JSON.stringify(value));
     const activityEvents=propertyLifecycleEvents(id,before.data()!,{...before.data(),...updates},user.uid,'check');
-    const activity=meaningful&&!activityEvents.some(event=>['rental_terms_changed','tenant_assigned','tenant_removed','tenant_replaced'].includes(event.type))?await stagePropertyActivity(tx,user,{...before.data(),...updates,id},{recordId:id,id:`${id}:${String(updates.updatedAt instanceof Date?updates.updatedAt.toISOString():updates.updatedAt)}`,tenantScope:'none',notifyAdmin:activityEvents.length===0,eventType:'property.updated',type:'property_update',title:'Property details updated',details:'Property registration details changed',status:s(updates.moderationStatus||before.data()?.moderationStatus)||'updated'}):null;
+    const activity=meaningful&&!activityEvents.some(event=>['rental_terms_changed','tenant_assigned','tenant_removed','tenant_replaced'].includes(event.type))?await stagePropertyActivity(tx,user,{...before.data(),...updates,id},{recordId:id,id:`${id}:${activityOperationId}`,tenantScope:'none',notifyAdmin:activityEvents.length===0,eventType:'property.updated',type:'property_update',title:'Property details updated',details:'Property registration details changed',status:s(updates.moderationStatus||before.data()?.moderationStatus)||'updated',...(changeSummary!==undefined?{changeSummary}:{})}):null;
     if(activity)participantIds.push(...activity.ids);
     if(Array.isArray(updates.tenants)) {
       for(const tenantRef of tenantRefs)if(tenantRef.exists&&tenantRef.data()?.propertyId!==id)throw new AccessError(403,'Tenant belongs to another property');

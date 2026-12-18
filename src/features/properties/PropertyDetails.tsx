@@ -869,21 +869,15 @@ const PropertyDetails = () => {
                             {[
                               { label: 'Phone', value: tenant.phone },
                               { label: 'Monthly Rent', value: tenant.monthlyRent, isCurrency: true },
-                              { label: 'Lease Start', value: tenant.leaseStartDate ? formatDisplayDate(tenant.leaseStartDate) : null },
-                              { label: 'Lease End', value: tenant.leaseEndDate ? formatDisplayDate(tenant.leaseEndDate) : null },
                               { label: 'Employer', value: tenant.employer },
-                              { label: 'Payment Due', value: tenant.paymentDueDate ? `${tenant.paymentDueDate}th of each month` : null },
-                              { label: 'Notice Period', value: tenant.noticePeriod },
                               { label: 'Annual Escalation', value: tenant.escalationPercentage },
                               { label: 'Emergency Contact', value: tenant.emergencyContact },
-                              { label: 'Last Modified', value: tenant.updatedAt ? `${formatDisplayDate(tenant.updatedAt)} at ${formatDisplayTime(tenant.updatedAt)}` : null },
                             ].map((item, idx) => (
                               <DetailItem key={idx} {...item} />
                             ))}
                           </div>
 
                           {/* Rent Schedule Display */}
-                          {hideDuplicateTenantRentSchedule(property,tenant)&&<p className="mt-4 text-sm"><a href="#property-rent-schedule" className={styles.scheduleReference}>Monthly Rent Schedule: shown above under Agreement &amp; Security for this tenancy.</a></p>}
                           {tenant.rentSchedule && tenant.rentSchedule.length > 0 && !hideDuplicateTenantRentSchedule(property,tenant) && (
                             <div className="mt-4 border rounded-md overflow-hidden">
                               <div className="bg-muted px-4 py-2 text-sm font-medium border-b">
