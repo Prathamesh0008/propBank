@@ -30,7 +30,7 @@ function project(id:string,notification:RecordData,tracking:RecordData={},delive
   // Explicit allowlist: no owner contacts, adminRemarks, attachments or other
   // confidential property records are granted by enquiry assignment.
   const result:RecordData={id};
-  for(const key of ['title','message','propertyId','propertyTitle','propertyAddress','userName','userEmail','userPhone'])result[key]=s(notification[key]);
+  for(const key of ['title','message','propertyId','propertyTitle','propertyAddress','userName','userEmail','userPhone','source','inquiryType'])result[key]=s(notification[key]);
   return wireValue({...result,timestamp:notification.timestamp||notification.createdAt||null,isRead:notification.isRead===true,
     brokerUID:s(tracking.brokerUID),brokerName:s(tracking.brokerName),status:tracking.status||'new',
     version:tracking.version||0,history:tracking.history||[],emailDeliveryStatus:s(delivery.status)||'not_queued',emailDeliveryFailure:s(delivery.errorSummary)});
@@ -61,11 +61,14 @@ export async function listEnquiries(request:Request) {
   // Intake uses this stable delivery key, including retries. No outbox scan.
   const deliveryIds=ids.map(id=>createHash('sha256').update(`enquiry:property:${id}:admin`).digest('hex'));
   const deliveries=user.role==='admin'?await batch(db.collection(COLLECTIONS.emailDeliveries||'email_deliveries'),deliveryIds):new Map<string,RecordData>();
+  const projectVisitIds=user.role==='admin'?page.filter(doc=>doc.data().source==='project_enquiry'&&doc.data().inquiryType==='visit').map(doc=>'project-'+createHash('sha256').update(doc.id).digest('hex').slice(0,32)):[];
+  const scheduledVisits=await batch(db.collection(COLLECTIONS.visits),projectVisitIds);
   const result:RecordData[]=[];
   for(const [index,doc] of page.entries()){
     const notification=user.role==='admin'?doc.data():related.get(doc.id);
     if(notification?.type!=='property_enquiry')continue;
-    result.push(project(doc.id,notification,user.role==='admin'?related.get(doc.id):doc.data(),deliveries.get(deliveryIds[index])) as RecordData);
+    const visitId='project-'+createHash('sha256').update(doc.id).digest('hex').slice(0,32),visit=scheduledVisits.get(visitId);
+    result.push({...(project(doc.id,notification,user.role==='admin'?related.get(doc.id):doc.data(),deliveries.get(deliveryIds[index])) as RecordData),...(visit?.projectVisit===true&&visit.enquiryId===doc.id?{scheduledVisit:wireValue({id:visitId,status:visit.status,visitDate:visit.visitDate})}:{})} as RecordData);
   }
   return jsonResponse({success:true,enquiries:result,hasMore,nextCursor:hasMore?page.at(-1)!.id:null,order:'record_id'});
 }

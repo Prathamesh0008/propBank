@@ -3,7 +3,7 @@ import {publicPropertyLocation,publicPropertyTitle} from '@/lib/public-property-
 import {propertyEmailContext} from '@/lib/email-design';
 import {listingApproved} from '../../listing-policy';
 import 'server-only';
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomInt, randomUUID, createHash } from 'node:crypto';
 import { getDatabase, COLLECTIONS } from '../firestore';
 import { requireAdmin, requireSelfOrAdmin } from '../permissions';
 import {AccessError} from '../auth';
@@ -16,6 +16,7 @@ import { getProperty } from './properties';
 import { createNotification } from './notifications';
 import {stageUserEvent,dispatchNotificationIntents} from './transactional-email';
 import {formatIST} from './group2-mail';
+import {publicProject} from './public-projects';
 const wireVisit=(visit:RecordData)=>({...wireModel('Visit',visit),managementVersion:Number(visit.managementVersion||0)});
 const response=(success:boolean,message:string,visit?:RecordData|null,visits?:RecordData[])=>jsonResponse({success,message,...(visit?{visit:wireVisit(visit)}:{}),...(visits?{visits:visits.map(wireVisit)}:{})});
 const collection=()=>getDatabase().collection(COLLECTIONS.visits);
@@ -42,6 +43,7 @@ function validateVisit(req:RecordData) {
   if(req.visitDate&&!parseRFC3339(req.visitDate))throw new ApiError(400,'Invalid visit date');
 }
 async function stageVisit(tx:FirebaseFirestore.Transaction,visit:RecordData,actorUID:string){
+ if(visit.projectVisit===true){const intent=await stageUserEvent(tx,{actorUID,eventType:`visit.${s(visit.status)||'scheduled'}`,eventId:`project-visit:${s(visit.id)}:${Number(visit.managementVersion||0)}`,recipients:[{role:'admin',email:process.env.ADMIN_EMAIL}],recordId:s(visit.id),templateId:'project-visit-admin',subject:'Project visit updated',title:'Project visit updated',bodyHtml:`<p>${escapeHtml(s(visit.title))}</p>`,bodyText:s(visit.title),action:{label:'Open admin visits',path:'/admin?tab=visits'}});return {ids:[intent.id],write:intent.write};}
  const db=getDatabase(),uid=s(visit.userId),adminEmail=s(process.env.ADMIN_EMAIL).trim().toLowerCase(),p=visit.propertyId?await tx.get(db.collection(COLLECTIONS.properties).doc(s(visit.propertyId))):null,property=p?.exists?{...p.data(),id:p.id} as RecordData:null,requester=(await tx.get(db.collection(COLLECTIONS.users).doc(uid))).data(),owner=property?.ownerUID?(await tx.get(db.collection(COLLECTIONS.users).doc(s(property.ownerUID)))).data():null;
  const scheduledAt=epoch(visit.visitDate),status=s(visit.status)||'scheduled',version=Number(visit.managementVersion||0),visitTitle=s(visit.title),propertyTitle=s(property?.title)||'General property visit',when=formatIST(new Date(scheduledAt)),details=s(visit.description),eventId=`${s(visit.id)}:${version}:${status}`;
  const commonHtml=`<p><strong>${escapeHtml(visitTitle)}</strong><br>${escapeHtml(propertyTitle)}</p><p>Status: ${escapeHtml(status.replaceAll('_',' '))}<br>Scheduled: ${escapeHtml(when)}</p>${details?`<p>${escapeHtml(details)}</p>`:''}`,commonText=`${visitTitle}. ${propertyTitle}. Status: ${status.replaceAll('_',' ')}. Scheduled: ${when}.${details?` Details: ${details}`:''}`;
@@ -53,6 +55,23 @@ async function stageVisit(tx:FirebaseFirestore.Transaction,visit:RecordData,acto
  if(emailPattern.test(adminEmail)&&s(requester?.email).toLowerCase()!==adminEmail)staged.push(await stageUserEvent(tx,{actorUID,emailContext:propertyEmailContext(property||{},[{label:'Visit',value:visitTitle},{label:'Scheduled',value:when},{label:'Details',value:details}],{status}),eventType:`visit.${status}`,eventId:`${eventId}:admin`,recipients:[{role:'admin',email:adminEmail}],propertyId:s(property?.id),recordId:s(visit.id),templateId:'visit-activity-admin',subject:'PropBank visit activity',title:'Visit activity requires attention',bodyHtml:adminHtml,bodyText:`Requester: ${s(requester?.name)||'Registered user'} (${s(requester?.email)}). ${commonText}`,action:{label:'Open admin visits',path:'/admin?tab=visits'}}));
  if(property?.ownerUID&&s(property.ownerUID)!==uid&&owner?.isActive!==false&&owner?.emailVerified!==false)staged.push(await stageUserEvent(tx,{actorUID,emailContext:propertyEmailContext(property||{},[{label:'Visit',value:visitTitle},{label:'Scheduled',value:when},{label:'Details',value:details}],{status}),eventType:`visit.${status}`,eventId:`${eventId}:owner`,recipients:[{uid:s(property.ownerUID),role:'owner',name:s(owner?.name)}],propertyId:s(property.id),recordId:s(visit.id),templateId:'visit-activity-owner',subject:'Property visit updated',title:'Visit scheduled for your property',bodyHtml:`<p><strong>${escapeHtml(propertyTitle)}</strong></p><p>Visitor: ${escapeHtml(s(requester?.name)||'Registered PropBank user')}<br>Status: ${escapeHtml(status.replaceAll('_',' '))}<br>Scheduled: ${escapeHtml(when)}</p>`,bodyText:`${propertyTitle}. Visitor: ${s(requester?.name)||'Registered PropBank user'}. Status: ${status.replaceAll('_',' ')}. Scheduled: ${when}.`,action:{label:'View property',path:`/manage-property/${s(property.id)}`}}));
  return {ids:staged.map(i=>i.id),write:()=>staged.forEach(i=>i.write())};
+}
+/** Admin schedules a guest request explicitly; no guest is impersonated. */
+export async function scheduleProjectVisit(request:Request){
+ const user=await identity(request);requireAdmin(user);const body=await readObject(request,8192);
+ if(Object.keys(body).some(k=>!['enquiryId','visitDate'].includes(k))||typeof body.enquiryId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(body.enquiryId)||typeof body.visitDate!=='string')throw new ApiError(400,'Check the request and visit date');
+ const date=parseRFC3339(body.visitDate);if(!date||date.getTime()<=Date.now())throw new ApiError(400,'Choose a future visit date');
+ const db=getDatabase(),enquiryId=body.enquiryId,id='project-'+createHash('sha256').update(enquiryId).digest('hex').slice(0,32),visitRef=collection().doc(id);
+ await db.runTransaction(async tx=>{const [actor,enquiry,existing]=await Promise.all([tx.get(db.collection(COLLECTIONS.users).doc(user.uid)),tx.get(db.collection(COLLECTIONS.adminNotifications).doc(enquiryId)),tx.get(visitRef)]);
+  if(!actor.exists||actor.data()?.role!=='admin'||actor.data()?.isActive===false)throw new AccessError(403,'Active administrator required');
+  const record=enquiry.data();if(!record||record.type!=='property_enquiry'||record.source!=='project_enquiry'||record.inquiryType!=='visit')throw new ApiError(404,'Project visit request not found');
+  if(existing.exists)throw new ApiError(409,'A visit has already been scheduled for this request');
+  const projectId=s(record.projectId);if(!/^[A-Za-z0-9_-]{1,100}$/.test(projectId))throw new ApiError(409,'Project reference requires review');
+  const projectDoc=await tx.get(db.collection('new_projects').doc(projectId)),project=projectDoc.exists?publicProject(projectId,projectDoc.data()||{}):null;if(!project)throw new ApiError(409,'Project is no longer available for scheduling');
+  const configurationId=s(record.configurationId),configuration=configurationId?project.configurations.find(c=>c.id===configurationId):undefined;if(configurationId&&!configuration)throw new ApiError(409,'The selected configuration is no longer available');
+  const now=new Date(),base=model('Visit',{id,title:`Project visit: ${project.name}`,description:configuration?`Configuration: ${configuration.unitType}`:'Project visit',userId:'',propertyId:'',visitDate:goTimeString(body.visitDate),status:'scheduled',isCompleted:false,reminderType:'none',reminderTime:0,createdAt:now,updatedAt:now});
+  tx.create(visitRef,{...storeModel('Visit',base),visitDate:firestoreTime(body.visitDate),managementVersion:0,projectVisit:true,projectId,projectTitle:project.name,configurationId,configurationName:configuration?.unitType||'',enquiryId,requesterName:s(record.userName),requesterPhone:s(record.userPhone),requesterEmail:s(record.userEmail),createdByUID:user.uid});
+ });return jsonResponse({success:true,id},201);
 }
 export async function createVisit(request:Request) {
   const user=await identity(request);
@@ -124,6 +143,7 @@ export async function updateVisit(request:Request,id:string) {
     if(previousStatus==='completed'||previousStatus==='cancelled')throw new ApiError(409,`This ${previousStatus} visit can no longer be modified`);
     if('isCompleted' in req&&req.status&&req.isCompleted!==(req.status==='completed'))throw new ApiError(400,'Visit completion and status disagree');
     const updates=updateFields(req);
+    if(before.projectVisit===true)updates.reminderType='none';
     updates.managementVersion=Number(before.managementVersion||0)+1;
     if(actor.data()?.role==='admin') {
       const history=Array.isArray(before.visitAdminHistory)?before.visitAdminHistory:[];
@@ -158,7 +178,7 @@ export async function listAdminVisits(request:Request) {
   if(uid&&!profiles.has(uid))profiles.set(uid,await getUser(uid));
   if(pid&&!pid.includes('/')&&!properties.has(pid))properties.set(pid,await getProperty(pid));
   const profile=profiles.get(uid),property=properties.get(pid);
-  visits.push({...wireModel('Visit',visit),status:currentStatus,managementVersion:Number(raw.managementVersion||0),visitAdminHistory:wireValue(raw.visitAdminHistory||[]),requester:{uid,name:profile?.name||'',email:profile?.email||'',phone:profile?.phoneNumber||''},property:property?{id:pid,title:property.title,address:property.address||property.location}:null});
+  visits.push({...wireModel('Visit',visit),status:currentStatus,managementVersion:Number(raw.managementVersion||0),visitAdminHistory:wireValue(raw.visitAdminHistory||[]),requester:raw.projectVisit===true?{uid:'',name:s(raw.requesterName),email:s(raw.requesterEmail),phone:s(raw.requesterPhone)}:{uid,name:profile?.name||'',email:profile?.email||'',phone:profile?.phoneNumber||''},property:property?{id:pid,title:property.title,address:property.address||property.location}:null,...(raw.projectVisit===true?{project:{id:s(raw.projectId),title:s(raw.projectTitle),configuration:s(raw.configurationName)},enquiryId:s(raw.enquiryId)}:{})});
  }
  visits.sort((a,b)=>epoch(a.visitDate)-epoch(b.visitDate));return jsonResponse({success:true,visits});
 }

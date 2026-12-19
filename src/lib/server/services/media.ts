@@ -153,6 +153,7 @@ export function filePropertyRelationships(p:RecordData) {
 }
 async function canReadBinding(user:AuthenticatedUser,binding:Binding,data:RecordData) {
   if(binding.collection==='siteSettings'){requireAdmin(user);return;}
+  if(binding.collection==='new_projects'){requireAdmin(user);return;}
   const propertyId=binding.collection==='properties'?binding.id:String(data.propertyId||'');
   if(propertyId!==binding.propertyId)throw new AccessError(403,'File relationship changed');
   const p=propertyId?await member(user,propertyId):null;

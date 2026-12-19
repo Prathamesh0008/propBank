@@ -10,6 +10,7 @@ import { UserMenu } from "./UserMenu";
 const primaryLinks = [
   { to: "/visit-planner", label: "Visit Planner" },
   { to: "/properties", label: "All Properties" },
+  { to: "/projects", label: "All Projects" },
   { to: "/contact", label: "Contact Us" },
 ] as const;
 

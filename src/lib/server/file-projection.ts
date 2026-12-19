@@ -3,7 +3,7 @@ import {publicListing} from '../listing-policy';
 export const fileFields:Record<string,string[]>={
   properties:['images','internalImages'],documents:['fileUrl'],
   inspection_reports:['possessionLetterFile','handoverLetterFile','electricityBillMeterImage','electricityBillReceipt','apartmentConditionImage','apartmentConditionImages','mglBillMeterImage','mglBillReceipt','internetImage','internetReceipt'],
-  service_requests:['image','adminImage'],admin_notifications:['serviceImage','adminImage'],siteSettings:['bannerImages'],
+  service_requests:['image','adminImage'],admin_notifications:['serviceImage','adminImage'],siteSettings:['bannerImages'],new_projects:['projectMedia'],
 };
 export function mediaId(url:unknown):string|null {
   return typeof url==='string'?/^\/api\/media\/([a-f0-9-]{36})(?:#file\.pdf)?$/.exec(url)?.[1]||null:null;

@@ -1,5 +1,9 @@
 {
   "indexes": [
+    {"collectionGroup":"new_projects","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"projectSortName","order":"ASCENDING"}]},
+    {"collectionGroup":"new_projects","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"projectSortName","order":"DESCENDING"}]},
+    {"collectionGroup":"new_projects","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"projectSortPrice","order":"ASCENDING"}]},
+    {"collectionGroup":"new_projects","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"projectSortPrice","order":"DESCENDING"}]},
     {
       "collectionGroup": "properties",
       "queryScope": "COLLECTION",

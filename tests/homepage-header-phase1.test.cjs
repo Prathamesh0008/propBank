@@ -38,8 +38,8 @@ function header(overrides={},options={}){
 
 test('shared desktop navigation uses the requested existing routes in order',()=>{
  const {html}=header();const nav=html.match(/<nav aria-label="Main navigation"[^>]*>([\s\S]*?)<\/nav>/)[1];
- assert.deepEqual([...nav.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['/visit-planner','/properties','/contact']);
- for(const route of ['properties','contact','auth'])assert.ok(fs.existsSync(`src/app/${route}/page.tsx`));
+ assert.deepEqual([...nav.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['/visit-planner','/properties','/projects','/contact']);
+ for(const route of ['properties','projects','contact','auth'])assert.ok(fs.existsSync(`src/app/${route}/page.tsx`));
  for(const route of ['manage-property','visit-planner','my-account'])assert.ok(fs.existsSync(`src/app/(protected)/${route}/page.tsx`));
 });
 
@@ -65,8 +65,9 @@ test('admin entry is restricted to verified admin profile dropdowns',()=>{
 });
 
 test('all applicable routes retain identical navigation and correct active link',()=>{
- for(const pathname of ['/','/properties','/properties/example','/manage-property','/visit-planner','/contact','/admin']){
+ for(const pathname of ['/','/properties','/properties/example','/projects','/projects/example','/manage-property','/visit-planner','/contact','/admin']){
   const r=header({pathname});assert.match(r.html,/All Properties/);assert.match(r.html,/Visit Planner/);assert.match(r.html,/Contact Us/);assert.match(r.html,/Manage Property/);
+  if(pathname.startsWith('/projects'))assert.match(r.html,/aria-current="page"[^>]*href="\/projects"/);
   if(pathname.startsWith('/properties'))assert.match(r.html,/aria-current="page"[^>]*href="\/properties"/);
  }
 });
@@ -75,7 +76,7 @@ test('mobile drawer retains controlled Radix open/close contract and closes link
  const result=header({isOpen:true});assert.equal(result.dialogProps.open,true);assert.equal(result.dialogProps.onOpenChange,result.props.onOpenChange);
  assert.match(result.html,/role="dialog"/);assert.match(result.html,/Explore PropBank/);assert.match(result.html,/aria-label="Close navigation"/);
  const mobileNav=result.find(n=>n.props?.['aria-label']==='Mobile navigation');
- const first=React.Children.toArray(mobileNav.props.children)[0];first.props.onClick();assert.deepEqual(result.changes,[false]);
+ const mobileLinks=React.Children.toArray(mobileNav.props.children);assert.ok(mobileLinks.some(link=>link.props.to==='/projects'));const first=mobileLinks[0];first.props.onClick();assert.deepEqual(result.changes,[false]);
  const list=result.find(n=>n.props?.to==='/manage-property'&&typeof n.props.onClick==='function');list.props.onClick();assert.deepEqual(result.changes,[false,false]);
  assert.doesNotMatch(header().html,/role="dialog"/);
 });

@@ -4,7 +4,7 @@ import {Building2,MapPin,Search,Wallet} from 'lucide-react';
 import {purchasePricePresets,rentalPricePresets,pricePresetLabel,formatSearchPrice} from '@/lib/property-search-price';
 import {BHK_OPTIONS} from '@/lib/property-bhk';
 import styles from './HeroPropertySearch.module.css';
-export interface HeroPropertySearchSelection {type:'buy'|'rent';location:string;category:string;condition:string;minPrice:number;maxPrice?:number;bhk?:string;}
+export interface HeroPropertySearchSelection {type:'buy'|'rent';location:string;category:string;condition:string;minPrice:number;maxPrice?:number;bhk?:string;projects?:boolean;}
 export function HeroPropertySearch({onSearch,embedded=false}:{onSearch:(selection:HeroPropertySearchSelection)=>void;embedded?:boolean}){
  const [mode,setMode]=useState<'buy'|'rent'|'projects'>('buy'),[location,setLocation]=useState(''),[category,setCategory]=useState(''),[startingPrice,setStartingPrice]=useState(0),[endingPrice,setEndingPrice]=useState<number|null>(null);
  const [customStarting,setCustomStarting]=useState(false),[customEnding,setCustomEnding]=useState(false),[customMinimum,setCustomMinimum]=useState(''),[customMaximum,setCustomMaximum]=useState('');
@@ -17,7 +17,7 @@ export function HeroPropertySearch({onSearch,embedded=false}:{onSearch:(selectio
 
  return <section className={`${styles.section} ${embedded?styles.embedded:''}`} aria-label="Find a property"><div className={styles.shell}>
   <div className={styles.tabs} role="group" aria-label="Search listing type">{(['buy','rent','projects'] as const).map(tab=><button key={tab} type="button" aria-pressed={mode===tab} className={mode===tab?styles.activeTab:styles.tab} onClick={()=>{setMode(tab);if((mode==='rent')!==(tab==='rent')){setStartingPrice(0);setEndingPrice(null);setCustomStarting(false);setCustomEnding(false);setCustomMinimum('');setCustomMaximum('');}}}>{tab==='buy'?'Buy':tab==='rent'?'Rent':'Projects'}</button>)}</div>
-  <form data-demo-autofill="off" className={styles.panel} onSubmit={event=>{event.preventDefault();if(invalidMinimum||invalidMaximum||invalidRange){event.currentTarget?.querySelector<HTMLElement>(invalidMinimum?'#hero-search-custom-minimum':invalidMaximum?'#hero-search-custom-maximum':'#hero-search-ending-price')?.focus();return;}onSearch({type:mode==='rent'?'rent':'buy',location:location.trim(),category,...(category==='residential'&&bhk?{bhk}:{}),condition:mode==='projects'?'New Project':'',minPrice:minimum,...(maximum!==null?{maxPrice:maximum}:{})});}}>
+  <form data-demo-autofill="off" className={styles.panel} onSubmit={event=>{event.preventDefault();if(invalidMinimum||invalidMaximum||invalidRange){event.currentTarget?.querySelector<HTMLElement>(invalidMinimum?'#hero-search-custom-minimum':invalidMaximum?'#hero-search-custom-maximum':'#hero-search-ending-price')?.focus();return;}onSearch({type:mode==='rent'?'rent':'buy',location:location.trim(),category,...(category==='residential'&&bhk?{bhk}:{}),condition:mode==='projects'?'New Project':'',...(mode==='projects'?{projects:true}:{}),minPrice:minimum,...(maximum!==null?{maxPrice:maximum}:{})});}}>
    <div className={styles.field}><MapPin size={21} strokeWidth={1.5} aria-hidden="true"/><div><label htmlFor="hero-search-location">Location</label><input id="hero-search-location" type="search" placeholder="City or locality" value={location} onChange={event=>setLocation(event.target.value)}/></div></div>
    <div className={styles.field}><Building2 size={21} strokeWidth={1.5} aria-hidden="true"/><div><label htmlFor="hero-search-category">Property Type</label><select id="hero-search-category" value={category} onChange={event=>{setCategory(event.target.value);if(event.target.value!=='residential')setBhk('');}}><option value="">All property types</option><option value="residential">Residential</option><option value="commercial">Commercial</option><option value="industrial">Industrial</option></select>{category==='residential'&&<div className={styles.bhk}><label htmlFor="hero-search-bhk">BHK</label><select id="hero-search-bhk" value={bhk} onChange={event=>setBhk(event.target.value)}><option value="">Any BHK</option>{BHK_OPTIONS.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></div>}</div></div>
    <div className={`${styles.field} ${styles.priceField}`}><Wallet size={21} strokeWidth={1.5} aria-hidden="true"/><div className={styles.priceRange}>
@@ -31,6 +31,6 @@ export function HeroPropertySearch({onSearch,embedded=false}:{onSearch:(selectio
     </div>
     {invalidRange&&<p id="hero-search-price-error" role="alert" className={styles.priceError}>Ending price must be at least the starting price.</p>}
    </div></div>
-   <button type="submit" className={styles.submit}><Search size={19} strokeWidth={1.7} aria-hidden="true"/>Search Properties</button>
+   <button type="submit" className={styles.submit}><Search size={19} strokeWidth={1.7} aria-hidden="true"/>{mode==='projects'?'Search Projects':'Search Properties'}</button>
   </form></div></section>;
 }

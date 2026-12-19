@@ -10,8 +10,9 @@ export interface EnquiryEvent {
   previousStatus: EnquiryStatus; status: EnquiryStatus;
 }
 export interface ManagedEnquiry {
-  id:string; title:string; message:string; propertyId:string; propertyTitle:string;
+  id:string; title:string; message:string; propertyId:string; propertyTitle:string; source?:string; inquiryType?:string;
   propertyAddress:string; userName:string; userEmail:string; userPhone:string;
+  scheduledVisit?:{id:string;status:string;visitDate:string};
   timestamp:string; isRead:boolean; brokerUID:string; brokerName:string;
   emailDeliveryStatus:string; emailDeliveryFailure:string;
   status:EnquiryStatus; version:number; history:EnquiryEvent[];
