@@ -45,7 +45,7 @@ import { useState, useRef, useEffect, useMemo,type ReactNode } from "react";
 import { API_BASE_URL } from "../../utils/config";
 import { Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { FurnishedChecklistModal } from "./FurnishedChecklistModal";
-import { uploadBase64Image } from "../../services/uploadService";
+import {uploadPropertyImage} from "@/services/propertyImageUpload";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {calculateAgreementEndDate} from '@/lib/rent-schedule';
@@ -203,49 +203,14 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
       setIsUploading(true);
 
       try {
-        // Convert file to base64
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          const base64Image = e.target?.result as string;
-
-          try {
-            // Upload to Cloudflare R2
-            const uploadedUrl = await uploadBase64Image(base64Image, 'properties', 'building');
-
-
-
-            setUploadedImages([uploadedUrl]);
-            form.setValue('images', [uploadedUrl]);
-
-            toast({
-              title: "Image uploaded",
-              description: "Building image uploaded successfully to cloud storage.",
-            });
-          } catch (uploadError) {
-
-            // Fallback to base64 if R2 upload fails
-
-            setUploadedImages([base64Image]);
-            form.setValue('images', [base64Image]);
-
-            toast({
-              title: "Image saved locally",
-              description: "Cloud upload failed, image will be uploaded when saving property.",
-              variant: "destructive",
-            });
-          } finally {
-            setIsUploading(false);
-          }
-        };
-        reader.readAsDataURL(file);
-      } catch (error) {
-
+        const uploadedUrl=await uploadPropertyImage(file);
+        setUploadedImages([uploadedUrl]);
+        form.setValue('images',[uploadedUrl]);
+        toast({title:"Image uploaded",description:"Building image uploaded successfully to cloud storage."});
+      } catch(error) {
+        toast({title:"Upload failed",description:error instanceof Error?error.message:"Could not upload the image. Please retry.",variant:"destructive"});
+      } finally {
         setIsUploading(false);
-        toast({
-          title: "Upload failed",
-          description: "Failed to read the image file.",
-          variant: "destructive",
-        });
       }
     }
 
@@ -277,32 +242,11 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
     }
 
     setIsInternalUploading(true);
-    const newImages: string[] = [];let pendingUploads=0,failedReads=0;
-
-    // Process files sequentially
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      if (file && file.type.startsWith('image/')) {
-        try {
-          const reader = new FileReader();
-          const base64Promise = new Promise<string>((resolve, reject) => {
-            reader.onload = (e) => resolve(e.target?.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          });
-          const base64Image = await base64Promise;
-
-          try {
-            const uploadedUrl = await uploadBase64Image(base64Image, 'properties', 'internal');
-            newImages.push(uploadedUrl);
-          } catch (e) {
-            pendingUploads++;
-            newImages.push(base64Image);
-          }
-        } catch (error) {
-          failedReads++;
-        }
-      }
+    const newImages: string[] = [];let failedUploads=0;
+    // Each file goes directly to storage; only verified references enter the form.
+    for (const file of Array.from(files)) {
+      try {newImages.push(await uploadPropertyImage(file,{internal:true}));}
+      catch {failedUploads++;}
     }
 
     setUploadedInternalImages(prev => {
@@ -311,7 +255,7 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
       return update;
     });
     setIsInternalUploading(false);
-    if(pendingUploads||failedReads)toast({title:'Some images are not uploaded',description:`${pendingUploads} retained locally for retry on save; ${failedReads} could not be read. Property saving will fail if any selected image cannot be uploaded.`,variant:'destructive'});
+    if(failedUploads)toast({title:'Some images are not uploaded',description:`${failedUploads} image(s) could not be uploaded. Please select them again to retry.`,variant:'destructive'});
 
     // Reset input
     if (internalFileInputRef.current) {

@@ -72,7 +72,7 @@ export async function prepareMediaBindings(tx:Transaction,user:AuthenticatedUser
     if(used.length){
       if(!['pending','attached'].includes(data.status))throw new ApiError(409,'File is unavailable or being cleaned up');
       const alreadyHere=bindings.some(b=>b.collection===collection&&b.id===id);
-      if(!alreadyHere&&user.role!=='admin'&&data.uploadedBy!==user.uid)throw new AccessError(403,'Only your own uploaded files can be attached');
+      if(!alreadyHere&&data.uploadedBy!==user.uid&&(user.role!=='admin'||data.directUploadExpiresAt))throw new AccessError(403,'Only your own uploaded files can be attached');
       if(data.propertyId&&data.propertyId!==propertyId)throw new AccessError(403,'File belongs to another property');
       if(bindings.some(b=>b.propertyId!==propertyId))throw new AccessError(403,'File cannot be shared across properties');
       for(const use of used)kept.push({collection,id,propertyId,field:use.field});
@@ -273,6 +273,9 @@ export async function cleanupMedia(id:string,user:AuthenticatedUser,explicit=fal
     const snapshot=await tx.get(ref),data=snapshot.data();if(!data||data.status==='deleted')return null;
     if(data.status==='deleting'&&Number(data.leaseUntil)>Date.now())throw new ApiError(409,'File cleanup is already running');
     if(user.role!=='admin'&&user.uid!==data.uploadedBy)throw new AccessError(403,'Upload deletion access required');
+    // A still-valid create-only URL could recreate a deleted object. Keep its durable
+    // intent until the signed URL (and any in-flight upload) has expired.
+    if(Number(data.directUploadExpiresAt)+60000>Date.now())throw new ApiError(409,'Image upload is still inside its completion window');
     const linked=await Promise.all((data.bindings||[]).map(async(b:Binding)=>({b,doc:await tx.get(db.collection(b.collection).doc(b.id))})));
     if(linked.some(({b,doc})=>doc.exists&&values(doc.data(),b.field).some(value=>mediaId(value)===id)&&!(data.deleteDocumentId&&(b.collection==='admin_notifications'||b.collection==='documents'&&b.id===data.deleteDocumentId&&doc.data().deletionStatus==='pending'))))throw new ApiError(409,'File is still attached; remove its record reference before cleanup');
     const age=Date.now()-new Date(data.updatedAt).getTime();

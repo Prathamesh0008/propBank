@@ -42,7 +42,7 @@ import { toast } from "@/hooks/use-toast";
 import { X } from "lucide-react";
 import { API_BASE_URL } from "../../utils/config";
 import { FurnishedChecklistModal } from "./FurnishedChecklistModal";
-import { uploadBase64Image } from "../../services/uploadService";
+import {uploadPropertyImage} from "@/services/propertyImageUpload";
 import { usePropertyDetails } from "../../hooks/useProperties";
 import { useQueryClient } from "@tanstack/react-query";
 import {PROPERTY_CONFIGURATIONS,propertyCategory,structureUsesPlotArea} from '@/lib/property-category';
@@ -320,49 +320,18 @@ const EditProperty = () => {
     for (const file of Array.from(files)) {
       if (file.type.startsWith('image/')) {
         try {
-          // Convert file to base64
-          const reader = new FileReader();
-          const base64Promise = new Promise<string>((resolve, reject) => {
-            reader.onload = (e) => resolve(e.target?.result as string);
-            reader.onerror = reject;
+          const uploadedUrl=await uploadPropertyImage(file,{propertyId,internal});
+          setImages(prev => {
+            const newImages=[...prev,uploadedUrl];
+            form.setValue(fieldName,newImages,{shouldDirty:true});
+            return newImages;
           });
-          reader.readAsDataURL(file);
-          const base64Image = await base64Promise;
-
-          try {
-            // Upload to Cloudflare R2
-            const uploadedUrl = await uploadBase64Image(base64Image, 'properties', internal?'internal':`edit-${propertyId}`);
-
-            setImages(prev => {
-              const newImages = [...prev, uploadedUrl];
-              form.setValue(fieldName, newImages,{shouldDirty:true});
-              return newImages;
-            });
-
-            toast({
-              title: "Image uploaded",
-              description: "Image uploaded successfully to cloud storage.",
-            });
-          } catch (uploadError) {
-
-            // Fallback to base64 if R2 upload fails
-            setImages(prev => {
-              const newImages = [...prev, base64Image];
-              form.setValue(fieldName, newImages,{shouldDirty:true});
-              return newImages;
-            });
-
-            toast({
-              title: "Image saved locally",
-              description: "Cloud upload failed, image will be uploaded when saving.",
-              variant: "destructive",
-            });
-          }
+          toast({title:"Image uploaded",description:"Image uploaded successfully to cloud storage."});
         } catch (error) {
 
           toast({
             title: "Upload failed",
-            description: "Failed to read the image file.",
+            description: error instanceof Error?error.message:"Could not upload the image. Please retry.",
             variant: "destructive",
           });
         }
