@@ -9,6 +9,7 @@ import {formatDisplayDate, formatDisplayTime} from '@/lib/date-format';
 import {purposeLabel} from "@/lib/property-purpose";
 
 import workspaceStyles from './ManageProperty.module.css';
+import {PaymentHistoryModal,TenantMonthlyRentButton} from './MonthlyRentPayments';
 import {OwnerVerificationStatus} from '@/features/admin/OwnerVerification';
 import {BrokerEnquiries} from '@/features/enquiries/EnquiryInbox';
 import ListingModeration from './ListingModeration';
@@ -43,10 +44,7 @@ import { API_BASE_URL } from "../../utils/config";
 
 const priceFormatter=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
 
-function PaymentsMenuItem({propertyId,userId,onOpen}:{propertyId:string;userId:string;onOpen:()=>void}){
- const query=useQuery({queryKey:['rent-payment-availability',userId,propertyId],queryFn:()=>workflowRequest<{eligible:boolean;reason?:string}>(`rent-payments?propertyId=${encodeURIComponent(propertyId)}&availability=1`),enabled:!!userId,retry:false,staleTime:0});
- return <DropdownMenuItem disabled={!query.data?.eligible||query.isFetching} onClick={onOpen}><Wallet className="mr-2 h-4 w-4"/>Payments{(!query.data?.eligible||query.isFetching)&&<span className="ml-2 text-xs">{query.isFetching?'Checking…':query.data?.reason||'Confirmation needed.'}</span>}</DropdownMenuItem>;
-}
+function PaymentsMenuItem({onOpen}:{onOpen:()=>void}){return <DropdownMenuItem onClick={onOpen}><Wallet className="mr-2 h-4 w-4"/>Payment History</DropdownMenuItem>;}
 
 interface SpouseInfo {
   firstName: string;
@@ -190,6 +188,7 @@ const ManageProperty = () => {
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady,setAuthReady]=useState(false);
+  const [historyProperty,setHistoryProperty]=useState<string|null>(null);
   const { data: propertiesData, isLoading: loading, error: propertyError,refetch,isRefetchError ,hasNextPage,fetchNextPage,isFetchingNextPage } = useUserProperties(user);
 
   const ownedProperties = useMemo(() => propertiesData?.owned || [], [propertiesData?.owned]);
@@ -205,6 +204,7 @@ const ManageProperty = () => {
 
   // View toggle state - 'owned' or 'tenant'
   const [params,setParams]=useSearchParams();
+  useEffect(()=>{const id=params.get('paymentHistory');if(user&&id)setHistoryProperty(id);},[user?.uid,params.get('paymentHistory')]);
   const [activeView, setActiveView] = useState<'owned' | 'tenant'>(params.get('tab')==='tenant'?'tenant':'owned');
 
   useEffect(()=>{setActiveView(params.get('tab')==='tenant'?'tenant':'owned');},[params.get('tab')]);
@@ -452,6 +452,7 @@ const ManageProperty = () => {
 
   return (
     <div className={workspaceStyles.workspace}>
+      {historyProperty&&user&&<PaymentHistoryModal key={`${user.uid}:${historyProperty}`} propertyId={historyProperty} userId={user.uid} initialTenancy={params.get('tenancyId')||''} onClose={()=>setHistoryProperty(null)}/>}
       <>
         <title>Manage Properties | PropBank</title>
         <meta name="description" content="Manage your property listings, update property details, unit numbers, and building information." />
@@ -794,7 +795,7 @@ const ManageProperty = () => {
                                             <Eye className="h-4 w-4 mr-2" />
                                             View Details
                                           </DropdownMenuItem>
-                                          <PaymentsMenuItem propertyId={property.id} userId={user?.uid||""} onOpen={()=>navigate(`/property/${encodeURIComponent(property.id)}/payments`)}/>
+                                          <PaymentsMenuItem onOpen={()=>setHistoryProperty(property.id)}/>
                                           <DropdownMenuItem onClick={() => handleEdit(property.id)}>
                                             <Edit className="h-4 w-4 mr-2" />
                                             Edit Property
@@ -1020,7 +1021,7 @@ const ManageProperty = () => {
                                             <Eye className="h-4 w-4 mr-2" />
                                             View Details
                                           </DropdownMenuItem>
-                                          <PaymentsMenuItem propertyId={property.id} userId={user?.uid||""} onOpen={()=>navigate(`/property/${encodeURIComponent(property.id)}/payments`)}/>
+                                          <PaymentsMenuItem onOpen={()=>setHistoryProperty(property.id)}/>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem onClick={() => handleRequestServices(property.id)}>
                                             <Wrench className="h-4 w-4 mr-2" />
@@ -1044,7 +1045,7 @@ const ManageProperty = () => {
                                             Request Termination
                                           </DropdownMenuItem>
                                         </DropdownMenuContent>
-                                      </DropdownMenu></div></aside></CardContent>
+                                      </DropdownMenu></div><TenantMonthlyRentButton key={user?.uid||''} propertyId={property.id} userId={user?.uid||""}/></aside></CardContent>
                               </div>
                             </Card>
                           ))

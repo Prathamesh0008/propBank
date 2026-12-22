@@ -105,6 +105,7 @@ async function deliver(id:string) {
     if(value.eventType==='visit.reminder'&&!await visitReminderIsCurrent(value,new Date())){await finish({status:'cancelled',errorSummary:'Visit reminder is no longer applicable',updatedAt:new Date(),deliveryLease:'',deliveryLeaseUntil:now});return 'skipped';}
     // The provider call cannot be atomic with Firestore. Recheck after all other
     // delivery work to narrow (but not eliminate) the final check-to-send race.
+    if(!value.canonicalReminder&&value.eventType==='rent.reminder'&&!await reminderIsCurrent(value)){await finish({status:'cancelled',errorSummary:'Reminder is no longer applicable',updatedAt:new Date(),deliveryLease:'',deliveryLeaseUntil:now});return 'skipped';}
     if(value.canonicalReminder){const latest=await (await import('./canonical-reminders')).refreshCanonicalReminder(value,new Date());if(!latest){await finish({status:'cancelled',errorSummary:'Reminder is no longer applicable',updatedAt:new Date(),deliveryLease:'',deliveryLeaseUntil:now});return 'skipped';}if(['subject','html','text','recipientEmail'].some(key=>value![key]!==latest[key])){if(value.firstAttemptAt)throw new Error('Delivery reconciliation required');const retry=new Date(Date.now()+5*60*1000);await finish({status:'failed',firstAttemptAt:null,recoveryAt:retry,nextRetryAt:retry,updatedAt:new Date(),errorSummary:'Reminder changed before delivery; retry pending',deliveryLease:'',deliveryLeaseUntil:now});return 'deferred';}}
     const provider=await sendEmail({to:recipient,subject:s(value.subject),html:s(value.html),text:s(value.text)},s(value.idempotencyKey));
     await finish({status:'sent',sentAt:now,lastAttemptAt:now,updatedAt:now,retryCount:Number(value.retryCount||0)+1,errorSummary:'',failureCategory:'',providerMessageId:provider.id||'',deliveryLease:'',deliveryLeaseUntil:now});return 'sent';
@@ -208,6 +209,7 @@ async function invitationIsCurrent(value:RecordData){
   return !!tenant&&tenant.propertyId===value.propertyId&&tenant.ownerUID===property.ownerUID&&tenant.isActive===true&&!tenant.userUID&&tenant.linkConfirmationRequired===true&&email!==null&&email===normalizeEmailAddress(tenant.email);
 }
 async function propertyActivityIsCurrent(value:RecordData){
+  if(['tenancy.rent_payment_requested','admin.tenancy.rent_payment_requested'].includes(s(value.eventType)))return false;
   if(!value.propertyActivity)return true;
   if(value.recipientRole==='admin'){
     const configured=(process.env.ADMIN_EMAIL||'').trim().toLowerCase();
@@ -234,6 +236,8 @@ async function reminderIsCurrent(value:RecordData){
   if(value.recipientRole==='owner'&&s(value.recipientUID)!==s(property.ownerUID)||value.recipientRole==='tenant'&&s(value.recipientUID)!==s(tenant.userUID))return false;
   const expectedSchedule=(due:string)=>{const parsed=Date.parse(`${due}T00:00:00Z`);return Number.isFinite(parsed)?new Date(parsed-Number(value.reminderOffset||0)*86400000).toISOString().slice(0,10):'';};
   if(value.eventType==='agreement.expiry_reminder'){const due=reminderDate(tenant.leaseEndDate||property.agreementEndDate);return due===s(value.reminderDueDate)&&expectedSchedule(due)===s(value.scheduledFor)&&s(tenant.agreementVersion||property.agreementVersion||property.tenancyRevision||value.reminderDueDate)===s(value.agreementVersion);}
+  const canonical=await getDatabase().collection(COLLECTIONS.tenants).doc(s(value.tenancyId)).get();
+  if(canonical.exists&&canonical.data()?.propertyId===value.propertyId){const scoped={...canonical.data(),id:canonical.id},report=await (await import('./monthly-rent-reports')).rentReportCollection(canonical.id).doc(s(value.rentPeriod)).get();if((await import('@/lib/monthly-rent-report')).reportSuppressesRentReminder({...property,id:s(value.propertyId)},scoped,s(value.rentPeriod),(await import('@/lib/rent-resolution')).localRentDate(property),tenants.length,report.data()))return false;}
   const ledger=isRecord(property.rentLedger)?property.rentLedger:{},period=s(value.rentPeriod);if(isRecord(ledger[period])&&ledger[period].status==='paid')return false;
   const resolved=rentForBillingPeriod(property,period,tenant),currentDue=resolved.dueDate,currentAmount=resolved.amount;
   return currentDue===s(value.reminderDueDate)&&expectedSchedule(currentDue)===s(value.scheduledFor)&&currentAmount===s(value.reminderAmount);
@@ -265,7 +269,7 @@ export async function recoverNotification(id:string,sendChildren=true){
  if(value.kind!=='notification_intent')return deliver(id);
  const now=new Date(),lease=randomUUID();let claimed=false;
  const finish=async(update:RecordData)=>getDatabase().runTransaction(async tx=>{const fresh=await tx.get(ref);if(fresh.data()?.deliveryLease===lease)tx.update(ref,update);});
- await getDatabase().runTransaction(async tx=>{claimed=false;const doc=await tx.get(ref),v=doc.data();if(v&&['pending','failed','sending'].includes(s(v.status))&&Number(v.retryCount||0)>=5){tx.update(ref,{status:'exhausted',updatedAt:now});return;}if(!v||!['pending','failed','sending'].includes(s(v.status))||Number(v.retryCount||0)>=5||v.status==='sending'&&new Date(wireValue(v.deliveryLeaseUntil) as string).getTime()>now.getTime()||v.status==='failed'&&new Date(wireValue(v.recoveryAt) as string).getTime()>now.getTime())return;claimed=true;tx.update(ref,{status:'sending',deliveryLease:lease,deliveryLeaseUntil:new Date(now.getTime()+120000),recoveryAt:new Date(now.getTime()+120000)});});
+ await getDatabase().runTransaction(async tx=>{claimed=false;const doc=await tx.get(ref),v=doc.data();if(v&&['tenancy.rent_payment_requested','admin.tenancy.rent_payment_requested'].includes(s(v.sourceEventType))&&(['pending','failed'].includes(s(v.status))||v.status==='sending'&&new Date(wireValue(v.deliveryLeaseUntil) as string).getTime()<=now.getTime())){tx.update(ref,{status:'cancelled',updatedAt:now,errorSummary:'Payment approval workflow retired'});return;}if(v&&['pending','failed','sending'].includes(s(v.status))&&Number(v.retryCount||0)>=5){tx.update(ref,{status:'exhausted',updatedAt:now});return;}if(!v||!['pending','failed','sending'].includes(s(v.status))||Number(v.retryCount||0)>=5||v.status==='sending'&&new Date(wireValue(v.deliveryLeaseUntil) as string).getTime()>now.getTime()||v.status==='failed'&&new Date(wireValue(v.recoveryAt) as string).getTime()>now.getTime())return;claimed=true;tx.update(ref,{status:'sending',deliveryLease:lease,deliveryLeaseUntil:new Date(now.getTime()+120000),recoveryAt:new Date(now.getTime()+120000)});});
  if(!claimed)return 'skipped';
  try{
   const event=value.event as UserEvent,recipients:Array<{uid?:string;role:string;email?:string;name?:string}>=event.recipients||event.recipientUIDs?.map(uid=>({uid,role:'user'}))||[],ids:string[]=[];

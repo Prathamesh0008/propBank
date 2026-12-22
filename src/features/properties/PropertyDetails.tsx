@@ -1063,7 +1063,7 @@ const PropertyDetails = () => {
                             </div>
                           )}
 
-                          {request.type==='rent_reminder'&&request.userId===user?.uid&&request.propertyId===propertyId&&typeof request.destination==='string'&&request.destination.startsWith(`/property/${encodeURIComponent(propertyId||'')}/payments?tenancyId=`)&&/^[A-Za-z0-9_%.-]+$/.test(request.destination.split('tenancyId=')[1]||'')&&<a className="mt-3 inline-flex min-h-11 items-center underline" href={request.destination}>Mark Rent as Paid</a>}
+                          {request.type==='rent_reminder'&&request.userId===user?.uid&&request.propertyId===propertyId&&typeof request.destination==='string'&&request.destination.startsWith(`/manage-property?paymentHistory=${encodeURIComponent(propertyId||'')}&tenancyId=`)&&/^[A-Za-z0-9_%.-]+$/.test(request.destination.split('tenancyId=')[1]||'')&&<a className="mt-3 inline-flex min-h-11 items-center underline" href={request.destination}>Mark Rent as Paid</a>}
                           {rentPaymentActivityDestination(request,propertyId||'')&&<a className="mt-3 inline-flex min-h-11 items-center underline" href={rentPaymentActivityDestination(request,propertyId||'')!}>View Payment</a>}
 
                           {(request.adminRemarks || request.adminImage) && (
