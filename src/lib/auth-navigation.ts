@@ -11,5 +11,6 @@ export function safeAuthNext(value:unknown):string {
  }catch{return '';}
 }
 export function authDestination(next:unknown,role?:string):string {
- return safeAuthNext(next)||(role==='admin'?'/admin':'/');
+ if(role==='admin')return '/admin';
+ return safeAuthNext(next)||'/';
 }

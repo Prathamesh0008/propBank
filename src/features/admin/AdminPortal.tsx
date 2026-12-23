@@ -186,7 +186,7 @@ const AdminPortal = () => {
     try {
       let finalBannerImages = [...(siteSettings.bannerImages || [])];
 
-      let failedBannerImages:string[]=[];
+      const failedBannerImages:string[]=[];
       if (pendingBannerImages.length > 0) {
         setUploadingBanner(true);
         const uploadedUrls: string[] = [];
@@ -394,7 +394,7 @@ const AdminPortal = () => {
 
   return (
     <main className={styles.workspace}>
-      <header className={styles.appHeader}><div><span className={styles.brand}>PropBank<span>.</span></span><span className={styles.workspaceLabel}>Administration</span></div><button type="button" className={styles.menuButton} aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={()=>setNavigationOpen(value=>!value)}>{navigationOpen?'Close navigation':'Menu'}</button></header>
+      <button type="button" className={styles.menuButton} aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={()=>setNavigationOpen(value=>!value)}>{navigationOpen?'Close navigation':'Admin sections'}</button>
       <Tabs orientation="vertical" value={activeTab} onValueChange={value=>{setActiveTab(value);setNavigationOpen(false);}} className={styles.panel}>
         <div className={styles.panelGrid}>
         <aside id="admin-navigation" data-open={navigationOpen} className={styles.sidebar} aria-label="Administration sections">

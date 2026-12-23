@@ -42,7 +42,7 @@ export async function verifyPropertyOwner(request:Request) {
   // Once any decision exists, every caller must provide its observed version.
   if((raw.expectedVersion===undefined?version!==0:raw.expectedVersion!==version))throw new ApiError(409,'Verification changed; refresh and retry');
   const requiredState=action==='reconsider'?'rejected':'pending';
-  if(p.createdAs!=='tenant'||p.ownershipVerification!==requiredState||p.ownerUID)throw new ApiError(409,'Property is not awaiting this verification decision');
+  if(p.createdAs!=='tenant'||p.ownershipVerification!==requiredState||(p.ownerUID&&!(action==='approve'&&p.ownerUID===identity?.uid)))throw new ApiError(409,'Property is not awaiting this verification decision');
   const relationships=await tx.get(db.collection(LINK_COLLECTION).where('propertyId','==',s(raw.propertyId)).where('relationship','==','owner'));
   const ownershipRequests=relationships.docs.filter(doc=>doc.data().relationship==='owner');
   if(action==='approve'&&identity)for(const claim of ownershipRequests)if(currentConnectionState(claim.data())==='pending_admin_verification'&&(claim.data().candidateUID!==identity.uid||!connectionAccountMatches(claim.data(),identity)||claim.data().recipientEmailNormalized&&normalizeEmailAddress(p.reportedOwner?.email)!==claim.data().recipientEmailNormalized))throw new ApiError(409,'Claimant identity changed; review the ownership request again');

@@ -20,6 +20,7 @@ const listButton = `inline-flex min-h-11 items-center justify-center gap-2 round
 
 interface HomepageHeaderProps {
   pathname?: string;
+  adminMode?: boolean;
   user: User | null;
   profileStatus: string;
   userName: string;
@@ -33,11 +34,25 @@ interface HomepageHeaderProps {
 
 /** Shared site presentation; identity, profile loading and sign-out stay in SiteHeader. */
 export default function HomepageHeader({
-  pathname = "/", user, profileStatus, userName, userEmail, userPhone, userRole,
+  pathname = "/", adminMode = false, user, profileStatus, userName, userEmail, userPhone, userRole,
   isOpen, onOpenChange, handleLogout,
 }: HomepageHeaderProps) {
   const accountLabel = profileStatus === "incomplete" ? "Complete account" : "Login / Sign Up";
   const current = (to: string) => pathname === to || pathname.startsWith(`${to}/`) ? "page" as const : undefined;
+
+  if(adminMode)return (
+    <header className="sticky top-0 z-40 border-b border-[#c4aa73]/40 bg-[#faf7f1] font-[family-name:var(--pb-ui)] text-[#0b1d39]">
+      <div className="mx-auto flex min-h-[72px] max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 xl:px-8">
+        <Link to="/admin" aria-label="PropBank Admin Panel" aria-current={pathname.startsWith('/admin')?'page':undefined} className={`inline-flex min-h-11 shrink-0 items-center rounded ${focusRing}`}>
+          <BrandLogo />
+        </Link>
+        <div className="flex items-center gap-3">
+          <span className="hidden text-sm font-semibold sm:inline">Administration</span>
+          {user&&<UserMenu user={user} userRole="admin" userName={userName} userEmail={userEmail} userPhone={userPhone} handleLogout={handleLogout}/>}
+        </div>
+      </div>
+    </header>
+  );
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#c4aa73]/40 bg-[#faf7f1] font-[family-name:var(--pb-ui)] text-[#0b1d39]">

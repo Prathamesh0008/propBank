@@ -1,4 +1,4 @@
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),React=require('react');
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 function fixture(file,cut,expression){const s=fs.readFileSync(file,'utf8');return new Function('require',s.slice(0,s.indexOf(cut))+';return '+expression)(require);}
 const ui=fixture('tests/registration-mobile-ui.test.cjs',"\ntest('",'harness');
 const {harness,deferred}=fixture('tests/private-file-auth-lifecycle.test.cjs','const user=uid=>','({harness,deferred})');
@@ -30,8 +30,8 @@ test('failed post-login profile validation never redirects through a stale compl
  h.setContext({loading:false,profileStatus:'complete'});await h.settle();
  assert.deepEqual(h.navigation,[]);assert.match(h.html(),/account is not ready/);
 });
-test('restored admin identity uses server profile role and safe next takes precedence',async()=>{
- for(const [next,target]of [['','/admin'],['/manage-property','/manage-property']]){
+test('restored admin identity uses server profile role and opens the Admin workspace',async()=>{
+ for(const [next,target]of [['','/admin'],['/manage-property','/admin']]){
   const h=ui({runEffects:true,next,context:{loading:false,profileStatus:'complete',profileRole:'admin'}});
   h.auth.currentUser=h.user;await h.settle();assert.deepEqual(h.navigation,[target]);
  }
@@ -87,6 +87,62 @@ test('protected route redirects anonymous identities to sign-in once and leaves 
  const render=()=>{index=0;out.default({children:null});for(const effect of effects.splice(0))effect();};
  render();render();assert.deepEqual(navigation,['/auth?next=%2Fmanage-property%3Ftab%3Downer']);
  for(const profileStatus of ['checking','incomplete','unverified','unavailable']){context={...context,profileStatus};render();assert.equal(navigation.length,1);}
+});
+
+test('a verified Admin workspace survives same-session verification refreshes but not identity or role changes',async()=>{
+ const state=[],refs=[],effects=[],queued=[],requests=[],navigation=[],notices=[];
+ let hookIndex=0,context={user:member(),loading:false,profileStatus:'complete',profileError:'',fileAccess:{phase:'ready'},refreshProfile:async()=>true,signOut:async()=>{}};
+ let router={replace:path=>navigation.push(path)};
+ const notify=notice=>notices.push(notice);
+ const react={...React,
+  useState(initial){const index=hookIndex++;if(!(index in state))state[index]=initial;return[state[index],value=>{state[index]=typeof value==='function'?value(state[index]):value;}]},
+  useRef(initial){const index=hookIndex++;return refs[index]||(refs[index]={current:initial});},
+  useEffect(effect,deps){const index=hookIndex++,previous=effects[index],changed=!previous||deps.length!==previous.deps.length||deps.some((value,depIndex)=>!Object.is(value,previous.deps[depIndex]));if(changed){previous?.cleanup?.();effects[index]={deps:[...deps],effect,cleanup:null};queued.push(index);}}
+ };
+ const output={},source=ts.transpileModule(fs.readFileSync('src/components/RouteGuard.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+ new Function('require','exports','window',source)(name=>{
+  if(name==='react')return react;
+  if(name==='next/navigation')return{useRouter:()=>router};
+  if(name==='@/contexts/AuthContext')return{useAuth:()=>context};
+  if(name==='@/hooks/use-toast')return{useToast:()=>({toast:notify})};
+  if(name==='@/lib/api-client')return{apiFetch:(...args)=>{const request=deferred();requests.push({args,...request});return request.promise;}};
+  if(name==='@/utils/config')return{API_BASE_URL:'/api'};
+  return require(name);
+ },output,{location:{pathname:'/admin',search:'',hash:''}});
+ const render=()=>{
+  hookIndex=0;queued.length=0;
+  let element=output.default({admin:true,children:React.createElement('span',null,'Admin workspace')});
+  for(const index of queued.splice(0))effects[index].cleanup=effects[index].effect()||undefined;
+  hookIndex=0;queued.length=0;element=output.default({admin:true,children:React.createElement('span',null,'Admin workspace')});
+  return renderToStaticMarkup(element);
+ };
+ const flush=()=>new Promise(resolve=>setTimeout(resolve,10));
+ const authorized=()=>Response.json({user:{role:'admin'}});
+
+ assert.match(render(),/Verifying admin access/);
+ assert.equal(requests.length,1);
+ requests[0].resolve(authorized());await flush();
+ assert.match(render(),/Admin workspace/);
+
+ context={...context,loading:true,profileStatus:'checking'};
+ assert.match(render(),/Admin workspace/);
+ context={...context,loading:false,profileStatus:'complete'};
+ assert.match(render(),/Admin workspace/);
+ assert.equal(requests.length,2);
+ requests[1].resolve(Promise.reject(new Error('temporary network failure')));await flush();
+ assert.match(render(),/Admin workspace/);
+ assert.equal(notices.length,1);
+
+ router={replace:path=>navigation.push(path)};
+ assert.match(render(),/Admin workspace/);
+ assert.equal(requests.length,2);
+
+ context={...context,user:member({uid:'B'})};
+ assert.doesNotMatch(render(),/Admin workspace/);
+ assert.equal(requests.length,3);
+ requests[2].resolve(Response.json({user:{role:'individual'}}));await flush();
+ assert.doesNotMatch(render(),/Admin workspace/);
+ assert.deepEqual(navigation,['/']);
 });
 
 test('canceled Google sign-in leaves a usable login form with no profile or session writes',async()=>{

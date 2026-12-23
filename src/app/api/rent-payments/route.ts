@@ -1,11 +1,12 @@
 import {handle,OPTIONS as corsOptions,unsupported} from '@/lib/server/http';
 import {readRentPayments} from '@/lib/server/services/rent-payments-read';
 import {decideRentPayment} from '@/lib/server/services/rent-payment-decisions';
+import {reportMonthlyRentPaid} from '@/lib/server/services/monthly-rent-reports';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const GET=handle(readRentPayments,'Could not load rent payments',true);
 export const OPTIONS=corsOptions;
-export const POST=handle(decideRentPayment,'Could not update rent payment',true);
+export const POST=handle(reportMonthlyRentPaid,'Could not record rent declaration',true);
 export const PUT=unsupported;
 export const PATCH=handle(decideRentPayment,'Could not update rent payment',true);
 export const DELETE=unsupported;

@@ -1,4 +1,5 @@
 "use client";
+import {usePropertyLeaveWarning} from './SinglePagePropertyForm';
 import {showFieldErrors} from '@/lib/form-feedback';
 import AdminPropertySections,{ADMIN_PROPERTY_SECTIONS,adminVisibleSections,adminPropertyFieldSection} from '@/features/admin/admin-property-sections';
 import RentScheduleEditor from '@/components/RentScheduleEditor';
@@ -45,7 +46,7 @@ import { useState, useRef, useEffect, useMemo,type ReactNode } from "react";
 import { API_BASE_URL } from "../../utils/config";
 import { Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { FurnishedChecklistModal } from "./FurnishedChecklistModal";
-import { uploadBase64Image } from "../../services/uploadService";
+import {uploadPropertyImage} from "@/services/propertyImageUpload";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {calculateAgreementEndDate} from '@/lib/rent-schedule';
@@ -149,6 +150,7 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
   const internalFileInputRef = useRef<HTMLInputElement>(null);
   const [showFurnishedModal, setShowFurnishedModal] = useState(false);
   const [furnishedChecklist, setFurnishedChecklist] = useState<any[]>([]);
+  const [imageUploadError,setImageUploadError]=useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [isInternalUploading, setIsInternalUploading] = useState(false);
 
@@ -199,53 +201,18 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
     }
 
     const file = files[0];
-    if (file && file.type.startsWith('image/')) {
-      setIsUploading(true);
+    if (file) {
+      setImageUploadError('');setIsUploading(true);
 
       try {
-        // Convert file to base64
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          const base64Image = e.target?.result as string;
-
-          try {
-            // Upload to Cloudflare R2
-            const uploadedUrl = await uploadBase64Image(base64Image, 'properties', 'building');
-
-
-
-            setUploadedImages([uploadedUrl]);
-            form.setValue('images', [uploadedUrl]);
-
-            toast({
-              title: "Image uploaded",
-              description: "Building image uploaded successfully to cloud storage.",
-            });
-          } catch (uploadError) {
-
-            // Fallback to base64 if R2 upload fails
-
-            setUploadedImages([base64Image]);
-            form.setValue('images', [base64Image]);
-
-            toast({
-              title: "Image saved locally",
-              description: "Cloud upload failed, image will be uploaded when saving property.",
-              variant: "destructive",
-            });
-          } finally {
-            setIsUploading(false);
-          }
-        };
-        reader.readAsDataURL(file);
-      } catch (error) {
-
+        const uploadedUrl=await uploadPropertyImage(file);
+        setUploadedImages([uploadedUrl]);
+        toast({title:"Image uploaded",description:"Building image uploaded successfully to cloud storage."});
+      } catch(error) {
+        setImageUploadError(error instanceof Error?error.message:'Image upload failed. Please retry.');
+        toast({title:"Upload failed",description:error instanceof Error?error.message:"Could not upload the image. Please retry.",variant:"destructive"});
+      } finally {
         setIsUploading(false);
-        toast({
-          title: "Upload failed",
-          description: "Failed to read the image file.",
-          variant: "destructive",
-        });
       }
     }
 
@@ -258,7 +225,6 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
   const removeImage = (index: number) => {
     setUploadedImages(prev => {
       const newImages = prev.filter((_, i) => i !== index);
-      form.setValue('images', newImages);
       return newImages;
     });
   };
@@ -276,42 +242,21 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
       return;
     }
 
-    setIsInternalUploading(true);
-    const newImages: string[] = [];let pendingUploads=0,failedReads=0;
-
-    // Process files sequentially
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      if (file && file.type.startsWith('image/')) {
-        try {
-          const reader = new FileReader();
-          const base64Promise = new Promise<string>((resolve, reject) => {
-            reader.onload = (e) => resolve(e.target?.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          });
-          const base64Image = await base64Promise;
-
-          try {
-            const uploadedUrl = await uploadBase64Image(base64Image, 'properties', 'internal');
-            newImages.push(uploadedUrl);
-          } catch (e) {
-            pendingUploads++;
-            newImages.push(base64Image);
-          }
-        } catch (error) {
-          failedReads++;
-        }
-      }
+    setImageUploadError('');setIsInternalUploading(true);
+    const newImages: string[] = [],uploadFailures:string[]=[];let failedUploads=0;
+    // Each file goes directly to storage; only verified references enter the form.
+    for (const file of Array.from(files)) {
+      try {newImages.push(await uploadPropertyImage(file,{internal:true}));}
+      catch(error) {failedUploads++;uploadFailures.push(error instanceof Error?error.message:'Image upload failed. Please retry.');}
     }
 
     setUploadedInternalImages(prev => {
       const update = [...prev, ...newImages];
-      form.setValue('internalImages', update);
       return update;
     });
     setIsInternalUploading(false);
-    if(pendingUploads||failedReads)toast({title:'Some images are not uploaded',description:`${pendingUploads} retained locally for retry on save; ${failedReads} could not be read. Property saving will fail if any selected image cannot be uploaded.`,variant:'destructive'});
+    if(failedUploads)setImageUploadError([...new Set(uploadFailures)].join(' '));
+    if(failedUploads)toast({title:'Some images are not uploaded',description:`${failedUploads} image(s) could not be uploaded. Please select them again to retry.`,variant:'destructive'});
 
     // Reset input
     if (internalFileInputRef.current) {
@@ -322,7 +267,6 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
   const removeInternalImage = (index: number) => {
     setUploadedInternalImages(prev => {
       const newImages = prev.filter((_, i) => i !== index);
-      form.setValue('internalImages', newImages);
       return newImages;
     });
   };
@@ -387,6 +331,11 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
     },
   });
 
+  // Synchronize verified references after state commits. State updater callbacks
+  // must stay pure: updating Controller state inside them runs during rendering.
+  useEffect(()=>{form.setValue('images',uploadedImages,{shouldDirty:true});},[form,uploadedImages]);
+  useEffect(()=>{form.setValue('internalImages',uploadedInternalImages,{shouldDirty:true});},[form,uploadedInternalImages]);
+
   const agreementStartDate = form.watch('agreementStartDate');
   const agreementPeriod = form.watch('agreementPeriod');
   const selectedStructure = form.watch('structure');
@@ -432,12 +381,14 @@ const AddPropertyForm = ({category,adminIntake=false,adminCategorySelector}:{cat
   const checkStep=(step:number)=>{
     if(adminIntake&&step===4){try{adminOwnerContact(adminOwner);}catch(e){const message=e instanceof Error?e.message:'Check owner details';setWizardError(message);const field=message.includes('email')?'email':message.includes('mobile')?'phone':'personName';if(wizardForm.current)showFieldErrors(wizardForm.current,{['adminOwner.'+field]:message});return false;}}
     const native=wizardForm.current&&nativeStepError(wizardForm.current,step);
-    if(native){setWizardError(native.message);return false;}
+    if(native){setWizardError(native.message);if(!adminIntake&&wizardForm.current)showFieldErrors(wizardForm.current,{[native.control.name]:native.message});return false;}
     if(!validateSchemaStep(step))return false;
     if(!validateOwnerStep(form.getValues(),step))return false;return true;
   };
-  const nextStep=()=>{if(checkStep(wizardStep))goStep(wizardStep+1);else if(wizardForm.current)focusStepError(wizardForm.current,wizardStep);};
-  const submitWizard=async(event:React.FormEvent<HTMLFormElement>)=>{event.preventDefault();if(submitLock.current||isUploading||isInternalUploading)return;if(wizardStep!==(adminIntake?8:6)){nextStep();return;}for(let step=1;step<(adminIntake?8:6);step++){if(!checkStep(step)){setWizardStep(step);if(wizardForm.current)focusStepError(wizardForm.current,step);return;}}submitLock.current=true;try{await form.handleSubmit(onSubmit,errors=>{const name=Object.keys(errors)[0]||'propertyTitle',step=adminIntake?adminPropertyFieldSection(name):ownerFieldStep(name);goStep(step);setWizardError('Please review the highlighted fields before submitting.');if(wizardForm.current)focusStepError(wizardForm.current,step,name);})(event);}finally{submitLock.current=false;}};
+  const leave=usePropertyLeaveWarning(!adminIntake&&(form.formState.isDirty||furnishedChecklist.length>0||addNextAgreementManually||uploadedImages.length>0||uploadedInternalImages.length>0||Object.values(leaseFiles).some(Boolean)));
+  const focusFormError=focusStepError;
+  const nextStep=()=>{if(!adminIntake&&imageUploadError)return;if(checkStep(wizardStep))goStep(wizardStep+1);else if(wizardForm.current)focusStepError(wizardForm.current,wizardStep);};
+  const submitWizard=async(event:React.FormEvent<HTMLFormElement>)=>{event.preventDefault();if(submitLock.current||isUploading||isInternalUploading||!adminIntake&&imageUploadError)return;if(wizardStep!==(adminIntake?8:6)){nextStep();return;}for(let step=1;step<(adminIntake?8:6);step++){if(!checkStep(step)){setWizardStep(step);if(wizardForm.current)focusFormError(wizardForm.current,step);return;}}submitLock.current=true;try{await form.handleSubmit(onSubmit,errors=>{const name=Object.keys(errors)[0]||'propertyTitle',step=adminIntake?adminPropertyFieldSection(name):ownerFieldStep(name);goStep(step);setWizardError('Please review the highlighted fields before submitting.');if(wizardForm.current)focusFormError(wizardForm.current,step,name);})(event);}finally{submitLock.current=false;}};
   const validationToast=(message:Parameters<typeof toast>[0])=>{setWizardError(String(message.description||message.title||'Check this section.'));toast(message);};
   const validateOwnerStep=(data:FormData,onlyStep?:number)=>{
       const checking=(field:string,legacy:number)=>!onlyStep||(adminIntake?adminPropertyFieldSection(field)===onlyStep:onlyStep===legacy);
@@ -666,6 +617,7 @@ return true;
       const result = await readPropertyResponse(response);
 
       if (result.success) {
+        leave.saved.current=true;
         if(adminIntake){
           adminSavedId.current=String(result.property?.id||'');
           if(!await uploadAdminDocuments(adminSavedId.current))return;
@@ -696,7 +648,7 @@ return true;
         });
       }
     } catch (error) {
-      if(error instanceof PropertySubmissionError){for(const [name,message]of Object.entries(error.fieldErrors))form.setError(name as keyof FormData,{type:'server',message});const name=Object.keys(error.fieldErrors)[0];if(name){const step=adminIntake?adminPropertyFieldSection(name):ownerFieldStep(name);goStep(step);if(wizardForm.current)focusStepError(wizardForm.current,step,name);}}setWizardError(error instanceof Error?error.message:'Could not save property.');
+      if(error instanceof PropertySubmissionError){for(const [name,message]of Object.entries(error.fieldErrors))form.setError(name as keyof FormData,{type:'server',message});const name=Object.keys(error.fieldErrors)[0];if(name){const step=adminIntake?adminPropertyFieldSection(name):ownerFieldStep(name);goStep(step);if(wizardForm.current)focusFormError(wizardForm.current,step,name);}}setWizardError(error instanceof Error?error.message:'Could not save property.');
       toast({
         title: "Error",
         description: error instanceof Error?error.message:"Failed to connect to server. Please try again.",
@@ -1293,7 +1245,7 @@ return true;
                     />
                   )}
                 </div></PropertyStepPanel>
-<PropertyStepPanel number={5} step={wizardStep}>{adminIntake&&<AdminIntakeDocuments files={adminDocuments} onChange={setAdminDocuments}/>}<div className="grid grid-cols-1 gap-6 p-4 border rounded-lg">
+<PropertyStepPanel number={5} step={wizardStep}>{!adminIntake&&imageUploadError&&<div role="alert"><p>{imageUploadError}</p><Button type="button" variant="outline" onClick={()=>setImageUploadError('')}>Dismiss failed selection</Button></div>}{adminIntake&&<AdminIntakeDocuments files={adminDocuments} onChange={setAdminDocuments}/>}<div className="grid grid-cols-1 gap-6 p-4 border rounded-lg">
                   <h3 className="text-lg font-semibold">Additional Information</h3>
 
                   <FormField
@@ -1344,7 +1296,7 @@ return true;
                                     variant="destructive"
                                     size="sm"
                                     onClick={() => removeImage(0)}
-                                    className="absolute -top-2 -right-2 h-6 w-6 rounded-full p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                                    className={styles.imageRemoveButton} aria-label="Remove building image"
                                   >
                                     <X className="h-3 w-3" />
                                   </Button>
@@ -1455,14 +1407,14 @@ return true;
       </>
 
       <div className={styles.shell}>
-<PropertyIntakeHeader category={selectedPropertyType} context={adminIntake?'Administrator - recipients must accept':selectedRole==='tenant'?'As a Tenant':'As an Owner'}>          <Button variant="ghost" onClick={() => navigate(adminIntake?'/admin':`/select-property-type?as=${selectedRole}${adminOwnerUID?`&adminOwnerUID=${encodeURIComponent(adminOwnerUID)}`:''}`)} >
+<PropertyIntakeHeader category={selectedPropertyType} context={adminIntake?'Administrator - recipients must accept':selectedRole==='tenant'?'As a Tenant':'As an Owner'}>          <Button variant="ghost" onClick={() => {if(leave.canLeave())navigate(adminIntake?'/admin':`/select-property-type?as=${selectedRole}${adminOwnerUID?`&adminOwnerUID=${encodeURIComponent(adminOwnerUID)}`:''}`);}} >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back to Property Type Selection
           </Button></PropertyIntakeHeader>
 <Card className={styles.formPanel}>
           <CardContent className="p-0">
             <Form {...form}>
-              <form data-demo-autofill="off" ref={wizardForm} noValidate onSubmit={submitWizard} className={`${styles.formBody} space-y-4`}>{adminUploadError&&<p role="alert">{adminUploadError}</p>}<PropertyFormProgress titles={stepTitles} step={stepNumber} furthest={adminIntake?adminSections.filter(section=>section<=furthest).length:furthest} busy={form.formState.isSubmitting||isUploading||isInternalUploading} onStep={position=>goStep(adminIntake?adminSections[position-1]:position)}/>{adminIntake?<AdminPropertySections panels={intakePanels} parts={{field:FormField,client:ClientPropertyFields,panel:PropertyStepPanel,owner:AdminIntakeOwnerFields,documents:AdminIntakeDocuments,address:StructuredAddressFields,purpose:PropertyPurposeFields,schedule:RentScheduleEditor,nextAgreement:NextAgreementFields,review:PropertyFormReview}} step={wizardStep} rented={form.watch('rentalStatus')==='rented'} categorySelector={adminCategorySelector}/>:intakePanels}{wizardError&&<p role="alert" className="text-destructive">{wizardError}</p>}<PropertyStepActions step={stepNumber} count={stepTitles.length} busy={form.formState.isSubmitting||isUploading||isInternalUploading} onBack={()=>goStep(adminIntake?adminSections[stepNumber-2]:wizardStep-1)} onNext={nextStep} submitLabel={form.formState.isSubmitting?'Saving...':adminIntake&&adminSavedId.current?'Retry Supporting Documents':adminIntake?'Create Property & Send Invitations':'Submit Property'}/><Button type="button" variant="ghost" onClick={()=>navigate('/manage-property')}>Cancel</Button></form>
+              <form data-demo-autofill="off" ref={wizardForm} noValidate onSubmit={submitWizard} className={`${styles.formBody} space-y-4`}>{adminUploadError&&<p role="alert">{adminUploadError}</p>}{<PropertyFormProgress titles={stepTitles} step={stepNumber} furthest={adminIntake?adminSections.filter(section=>section<=furthest).length:furthest} busy={form.formState.isSubmitting||isUploading||isInternalUploading} onStep={position=>goStep(adminIntake?adminSections[position-1]:position)}/>}{adminIntake?<AdminPropertySections panels={intakePanels} parts={{field:FormField,client:ClientPropertyFields,panel:PropertyStepPanel,owner:AdminIntakeOwnerFields,documents:AdminIntakeDocuments,address:StructuredAddressFields,purpose:PropertyPurposeFields,schedule:RentScheduleEditor,nextAgreement:NextAgreementFields,review:PropertyFormReview}} step={wizardStep} rented={form.watch('rentalStatus')==='rented'} categorySelector={adminCategorySelector}/>:intakePanels}{wizardError&&<p role="alert" className="text-destructive">{wizardError}</p>}<PropertyStepActions step={stepNumber} count={stepTitles.length} busy={form.formState.isSubmitting||isUploading||isInternalUploading||(!adminIntake&&!!imageUploadError)} onBack={()=>goStep(adminIntake?adminSections[stepNumber-2]:wizardStep-1)} onNext={nextStep} submitLabel={form.formState.isSubmitting?'Saving...':adminIntake&&adminSavedId.current?'Retry Supporting Documents':adminIntake?'Create Property & Send Invitations':'Submit Property'}/><Button type="button" variant="ghost" onClick={()=>{if(leave.canLeave())navigate('/manage-property');}}>Cancel</Button></form>
             </Form>
           </CardContent>
         </Card>

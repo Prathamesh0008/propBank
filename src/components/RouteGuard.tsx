@@ -14,36 +14,54 @@ export default function RouteGuard({ children, admin = false }: { children: Reac
   const router = useRouter();
   const { toast } = useToast();
   const redirecting=useRef('');
+  const routerRef=useRef(router);
   const [adminError,setAdminError]=useState(''),[adminAttempt,setAdminAttempt]=useState(0);
   const [verifiedUid, setVerifiedUid] = useState<string | null>(null);
+  const verifiedUidRef=useRef<string|null>(null);
+  useEffect(()=>{routerRef.current=router;},[router]);
   useEffect(() => {
     if (loading) return;
     if (profileStatus === 'unavailable'||profileStatus==='checking'||profileStatus==='incomplete'||profileStatus==='unverified') return;
-    if (!user) {
+    if (!uid) {
+      verifiedUidRef.current=null;
       setVerifiedUid(null);
       const intended=`${window.location.pathname}${window.location.search}${window.location.hash}`;
       const target=`/auth?next=${encodeURIComponent(intended)}`;
-      if(redirecting.current!==target){redirecting.current=target;router.replace(target);}
+      if(redirecting.current!==target){redirecting.current=target;routerRef.current.replace(target);}
       return;
     }
     redirecting.current='';
-    if (!admin) return;
+    if (!admin) {
+      verifiedUidRef.current=null;
+      setVerifiedUid(null);
+      return;
+    }
     const controller = new AbortController();
-    setVerifiedUid(null);setAdminError('');
-    void apiFetch(`${API_BASE_URL}/users/${user.uid}?summary=true`, { signal: controller.signal })
+    if(verifiedUidRef.current!==uid){verifiedUidRef.current=null;setVerifiedUid(null);}
+    setAdminError('');
+    void apiFetch(`${API_BASE_URL}/users/${uid}?summary=true`, { signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error([401,403].includes(response.status)?"Access denied":"Unable to verify administrative access. Please retry.");
         const data = await response.json();
         if (data.user?.role !== "admin") throw new Error("Access denied");
-        if(!controller.signal.aborted)setVerifiedUid(user.uid);
+        if(!controller.signal.aborted){verifiedUidRef.current=uid;setVerifiedUid(uid);}
       }).catch(error => {
         if (controller.signal.aborted) return;
-        if(!(error instanceof Error)||error.message!=="Access denied"){setAdminError("Unable to verify administrative access. Please retry.");return;}
-        toast({ title: "Access Denied", description: "You do not have administrative privileges.", variant: "destructive" });
-        router.replace("/");
+        if(error instanceof Error&&error.message==="Access denied"){
+          verifiedUidRef.current=null;setVerifiedUid(null);
+          toast({ title: "Access Denied", description: "You do not have administrative privileges.", variant: "destructive" });
+          routerRef.current.replace("/");
+          return;
+        }
+        if(verifiedUidRef.current===uid){
+          toast({title:"Admin access verification delayed",description:"Your previously verified Admin session remains active. Retry if an Admin action fails.",variant:"destructive"});
+          return;
+        }
+        setAdminError("Unable to verify administrative access. Please retry.");
       });
     return () => controller.abort();
-  }, [uid, loading, profileStatus, admin, adminAttempt, router, toast]);
+  }, [uid, loading, profileStatus, admin, adminAttempt, toast]);
+  const verifiedAdminSession=!!(admin&&user&&verifiedUid===user.uid&&['complete','checking'].includes(profileStatus));
   if (!loading && profileStatus === 'unavailable') return (
     <main className="flex min-h-[70vh] items-center justify-center px-4">
       <div className="max-w-md text-center">
@@ -56,8 +74,8 @@ export default function RouteGuard({ children, admin = false }: { children: Reac
       </div>
     </main>
   );
-  if(!loading&&user&&admin&&adminError)return <main className="flex min-h-screen items-center justify-center"><div role="alert"><p>{adminError}</p><button type="button" onClick={()=>setAdminAttempt(value=>value+1)}>Retry</button></div></main>;
-  if (loading || !user || (admin && verifiedUid !== user.uid)) return (
+  if(!loading&&user&&admin&&adminError&&!verifiedAdminSession)return <main className="flex min-h-screen items-center justify-center"><div role="alert"><p>{adminError}</p><button type="button" onClick={()=>setAdminAttempt(value=>value+1)}>Retry</button></div></main>;
+  if ((loading&&!verifiedAdminSession) || !user || (admin&&!verifiedAdminSession)) return (
     <div className="flex items-center justify-center min-h-screen"><div className="text-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4" />
       <p>{loading&&['preparing','retrying'].includes(fileAccess?.phase)?fileAccess.message:admin ? "Verifying admin access..." : "Loading..."}</p>

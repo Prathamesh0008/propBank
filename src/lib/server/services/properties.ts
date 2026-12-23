@@ -331,7 +331,7 @@ async function createPropertyRecord(request:Request,adminIntake=false) {
   if(req.rentalStatus==='rented') {
     let first=s(req.tenantFirstName),last=s(req.tenantLastName);
     if(!first&&!last&&req.tenantName) { const parts=s(req.tenantName).split(' '); first=parts[0];last=parts.slice(1).join(' '); }
-    const tenant=model('TenantInfo',{firstName:first,lastName:last,email:req.tenantEmail,phone:req.mobileNumber,paymentDueDate:req.paymentDueDate,monthlyRent:req.monthlyRent,leaseStartDate:req.agreementStartDate,leaseEndDate:req.agreementEndDate,noticePeriod:req.noticePeriod,emergencyContact:req.tenantEmergencyContact,previousAddress:req.tenantPreviousAddress,employmentStatus:req.tenantEmploymentStatus,employer:req.tenantEmployer,monthlyIncome:req.tenantMonthlyIncome,isMarried:req.tenantIsMarried,spouse:req.tenantSpouse,rentSchedule:req.rentSchedule,isActive:true,createdAt:now.toISOString().slice(0,19)+'Z',updatedAt:now.toISOString().slice(0,19)+'Z'});
+    const tenant=model('TenantInfo',{firstName:first,lastName:last,email:req.tenantEmail,phone:req.mobileNumber,paymentDueDate:req.paymentDueDate,monthlyRent:req.monthlyRent,securityDeposit:req.securityDeposit,escalationPercentage:req.escalationPercentage,escalationAmount:req.escalationAmount,leaseStartDate:req.agreementStartDate,leaseEndDate:req.agreementEndDate,noticePeriod:req.noticePeriod,emergencyContact:req.tenantEmergencyContact,previousAddress:req.tenantPreviousAddress,employmentStatus:req.tenantEmploymentStatus,employer:req.tenantEmployer,monthlyIncome:req.tenantMonthlyIncome,isMarried:req.tenantIsMarried,spouse:req.tenantSpouse,rentSchedule:req.rentSchedule,isActive:true,createdAt:now.toISOString().slice(0,19)+'Z',updatedAt:now.toISOString().slice(0,19)+'Z'});
     if(tenantCreated){tenant.userUID=user.uid;tenant.email=user.token.email||'';}
     else Object.assign(tenant,{userUID:'',phoneE164:validContact(req.mobileNumber),linkConfirmationRequired:true});
     if(adminIntake&&req.tenantAlternatePhone)tenant.alternatePhone=req.tenantAlternatePhone;
@@ -479,7 +479,7 @@ async function writeProperty(id:string,updates:RecordData,user:Awaited<ReturnTyp
     candidates.push(await prepareLink('tenant',id,s(tenant.phone),user.uid,ownerUID,s(tenant.id),tenant.email));
   }
   if(create&&updates.adminIntake===true)for(const claim of candidates)Object.assign(claim,{adminIntake:true,adminAuthorizedByUID:user.uid});
-  const intents=create?candidates.map(claim=>({claimId:s(claim.id),email:claim.relationship==='owner'?(updates.reportedOwner as RecordData)?.email:(updates.tenants as RecordData[]|undefined)?.find(t=>t.id===claim.tenantId)?.email})):[];
+  const intents=create?candidates.map(claim=>({claimId:s(claim.id),email:claim.relationship==='owner'?(updates.reportedOwner as RecordData)?.email:(updates.tenants as RecordData[]|undefined)?.find(t=>t.id===claim.tenantId)?.email,...(claim.relationship==='owner'?{property:{id,title:updates.title,propertyType:updates.propertyType,propertyCategory:updates.propertyCategory,configuration:updates.configuration,structure:updates.structure,buildingName:updates.buildingName,structuredAddress:updates.structuredAddress,city:updates.city}}:{})})):[];
   let invitationEvents:TransactionalEmailEvent[]=[];
   const participantIds:string[]=[];
   const submittedUpdates={...updates},activityOperationId=randomUUID();let committedUpdates:RecordData={};
