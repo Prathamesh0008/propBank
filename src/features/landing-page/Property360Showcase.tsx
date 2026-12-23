@@ -64,7 +64,7 @@ export function Property360Showcase() {
           <ul className="m-0 list-none p-0">
             {features.map(feature => <li key={feature}><Check size={17} strokeWidth={1.7} aria-hidden="true" /><span>{feature}</span></li>)}
           </ul>
-          <Link to="/manage-property" prefetch={false} className={styles.action}>Explore Property 360<ArrowUpRight size={17} strokeWidth={1.5} aria-hidden="true" /></Link>
+          {/* <Link to="/manage-property" prefetch={false} className={styles.action}>Explore Property 360<ArrowUpRight size={17} strokeWidth={1.5} aria-hidden="true" /></Link> */}
         </div>
       </div>
     </section>

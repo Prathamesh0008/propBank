@@ -790,7 +790,7 @@ const ManageProperty = () => {
                                           </Button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent align="end" className={workspaceStyles.propertyMenu}>
-<DropdownMenuItem onClick={()=>navigate(`/manage-property/${property.id}`)}>Property 360</DropdownMenuItem>
+                                        <DropdownMenuItem onClick={()=>navigate(`/manage-property/${property.id}`)}>Property 360</DropdownMenuItem>
                                           <DropdownMenuItem onClick={() => handleView(property.id)}>
                                             <Eye className="h-4 w-4 mr-2" />
                                             View Details
