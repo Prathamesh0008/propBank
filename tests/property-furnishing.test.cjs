@@ -26,8 +26,22 @@ test('owner and tenant creation never persist hidden furnished items',async()=>{
   assert.equal(tenantResponse.status,200);const tenantId=(await tenantResponse.json()).property.id;assert.equal(tenantApp.state.properties[tenantId].furnishedChecklist.length,0);
 });
 
+test('tenant furnished selection persists checked items and reads back for the same tenant',async()=>{
+  const app=isolated({users,properties});
+  const response=await route(app,'properties').POST(request('/properties','tenant','POST',{propertyTitle:'Furnished tenant fixture',propertyType:'residential',propertyCategory:'residential',structure:'Flat',configuration:'2 BHK',location:'Pune',createdAs:'tenant',unitCondition:'semi-furnished',monthlyRent:'10000',paymentDueDate:'5',agreementPeriod:'11',agreementStartDate:'2026-01-01',agreementEndDate:'2026-11-30',reportedOwner:{personName:'Owner',phone:'9876543210'},furnishedChecklist:[item,{...item,id:'unchecked',checked:false}]}));
+  assert.equal(response.status,200,await response.clone().text());
+  const id=(await response.json()).property.id;
+  assert.equal(app.state.properties[id].unitCondition,'semi-furnished');
+  assert.equal(JSON.stringify(app.state.properties[id].furnishedChecklist),JSON.stringify([item]));
+  const read=await route(app,'properties/[id]').GET(request(`/properties/${id}`,'tenant'),context(id));
+  assert.equal(read.status,200,await read.clone().text());
+  const saved=(await read.json()).property;
+  assert.equal(saved.unitCondition,'semi-furnished');
+  assert.equal(JSON.stringify(saved.furnishedChecklist),JSON.stringify([item]));
+});
+
 test('edit preserves untouched legacy items but clears them after an explicit condition or plot change',async()=>{
-  const legacy={...properties.P,structure:'Flat',unitCondition:'unfurnished',furnishedChecklist:[item]};
+  const legacy={...properties.P,propertyType:'residential',propertyCategory:'residential',structure:'Flat',unitCondition:'unfurnished',furnishedChecklist:[item]};
   const app=isolated({users,properties:{P:legacy}}),api=route(app,'properties/[id]');
   assert.equal((await api.PUT(request('/properties/P','owner','PUT',{title:'Renamed',furnishedChecklist:[item]}),context('P'))).status,200);
   assert.equal(JSON.stringify(app.state.properties.P.furnishedChecklist),JSON.stringify([item]));
@@ -35,6 +49,7 @@ test('edit preserves untouched legacy items but clears them after an explicit co
   assert.equal(JSON.stringify(app.state.properties.P.furnishedChecklist),JSON.stringify([item]));
   assert.equal((await api.PUT(request('/properties/P','owner','PUT',{unitCondition:'unfurnished',furnishedChecklist:[item]}),context('P'))).status,200);
   assert.equal(app.state.properties.P.furnishedChecklist.length,0);
-  assert.equal((await api.PUT(request('/properties/P','owner','PUT',{unitCondition:'furnished',structure:'Land',furnishedChecklist:[item]}),context('P'))).status,200);
+  const plotResponse=await api.PUT(request('/properties/P','owner','PUT',{unitCondition:'furnished',structure:'Residential Plot',furnishedChecklist:[item]}),context('P'));
+  assert.equal(plotResponse.status,200,await plotResponse.clone().text());
   assert.equal(app.state.properties.P.furnishedChecklist.length,0);
 });

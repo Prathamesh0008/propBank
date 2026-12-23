@@ -8,7 +8,7 @@ import {canonicalReminderPlan,daysBetween,type CanonicalReminder} from '@/lib/re
 import {localRentDate} from '@/lib/rent-resolution';
 import {formatDisplayDate,formatDisplayMonth} from '@/lib/date-format';
 import {propertyEmailContext,emailMoney} from '@/lib/email-design';
-import {brandedEmail,writeEmailOutbox,type TransactionalEmailEvent} from './transactional-email';
+import {brandedEmail,writeEmailOutbox,rentReminderEmailAllowed,type TransactionalEmailEvent} from './transactional-email';
 import {requireCron,runVisitReminders} from './reminders';
 import {accepted} from './rent-payment-relationships';
 import {rentReportCollection} from './monthly-rent-reports';
@@ -60,9 +60,9 @@ export async function stageCanonicalTenancy(id:string,now=new Date()){
     const delivery=await tx.get(deliveryRef),notice=await tx.get(noticeRef);
     const content=reminderContent(property,tenant,event,recipient.role,now,1,1);
     const mail:TransactionalEmailEvent={eventType,eventId,recipientUID:recipient.uid||undefined,recipientRole:recipient.role,recipientEmail:recipient.email,propertyId:property.id,recordId:property.id,templateId:event.kind==='rent'?'rent-reminder':'agreement-expiry-reminder',templateVersion:2,subject:content.subject,html:content.html,text:content.text,idempotencyKey:key,canonicalReminder:true,propertyAddressFormatVersion:1,paymentLinkVersion:1,tenancyId:id,rentPeriod:event.period,agreementVersion:event.agreementVersion,scheduledFor:event.scheduledFor,reminderOffset:event.offset,reminderDueDate:event.dueDate,reminderAmount:event.amount};
-    const wantsEmail=!!recipient.email||recipient.role==='admin';
+    const wantsEmail=rentReminderEmailAllowed(mail)&&(!!recipient.email||recipient.role==='admin');
     if(wantsEmail&&!delivery.exists)writes.push(()=>writeEmailOutbox(tx,[mail]));
-    if(!notice.exists)writes.push(()=>tx.create(noticeRef,{id:noticeId,type:event.kind==='rent'?'rent_reminder':'agreement_expiry',title:content.subject,message:content.text,propertyId:property.id,tenantId:id,userId:recipient.uid,eventId,emailDeliveryId:wantsEmail?deliveryId:'',emailStatus:recipient.email?'queued':recipient.role==='admin'?'unconfigured':'not_requested',participantReminder:recipient.role!=='admin',propertyActivity:true,lifecycle:true,participantUIDs:recipient.uid?[recipient.uid]:[],destination:content.path,status:event.status,timestamp:now,createdAt:now,updatedAt:now,isRead:false,readByUIDs:[]}));
+    if(!notice.exists)writes.push(()=>tx.create(noticeRef,{id:noticeId,type:event.kind==='rent'?'rent_reminder':'agreement_expiry',title:content.subject,message:content.text,propertyId:property.id,tenantId:id,userId:recipient.uid,eventId,emailDeliveryId:wantsEmail?deliveryId:'',emailStatus:wantsEmail?(recipient.email?'queued':'unconfigured'):'not_requested',participantReminder:recipient.role!=='admin',propertyActivity:true,lifecycle:true,participantUIDs:recipient.uid?[recipient.uid]:[],destination:content.path,status:event.status,timestamp:now,createdAt:now,updatedAt:now,isRead:false,readByUIDs:[]}));
     if(wantsEmail&&!delivery.exists||!notice.exists)staged++;
    }
   }
@@ -72,6 +72,7 @@ export async function stageCanonicalTenancy(id:string,now=new Date()){
 }
 /** Fresh canonical membership, balance and content before any provider send. */
 export async function refreshCanonicalReminder(value:Data,now=new Date()):Promise<Data|null>{
+ if(!rentReminderEmailAllowed(value))return null;
  const db=getDatabase(),tenantDoc=await db.collection(COLLECTIONS.tenants).doc(String(value.tenancyId||'')).get();if(!tenantDoc.exists)return null;
  const tenant={...tenantDoc.data(),id:tenantDoc.id} as Data;if(tenant.propertyId!==value.propertyId)return null;
  const propertyDoc=await db.collection(COLLECTIONS.properties).doc(tenant.propertyId).get();if(!propertyDoc.exists)return null;
@@ -80,7 +81,7 @@ export async function refreshCanonicalReminder(value:Data,now=new Date()):Promis
  const event=canonicalReminderPlan(property,tenant,memberships.docs.length,now).find(e=>e.kind===(value.eventType==='rent.reminder'?'rent':'expiry')&&e.period===value.rentPeriod&&e.offset===value.reminderOffset&&e.dueDate===value.reminderDueDate&&e.agreementVersion===value.agreementVersion&&e.scheduledFor===value.scheduledFor);
  if(!event)return null;
  if(event.kind==='rent'){const report=await rentReportCollection(tenant.id).doc(event.period).get();if(reportSuppressesRentReminder(property,tenant,event.period,localRentDate(property,now),memberships.docs.length,report.data()))return null;}
- if(value.recipientRole==='tenant'&&(tenant.linkConfirmationRequired===true||tenant.userUID!==value.recipientUID)||value.recipientRole==='owner'&&property.ownerUID!==value.recipientUID)return null;
+ if(value.recipientRole==='tenant'&&(tenant.linkConfirmationRequired===true||tenant.userUID!==value.recipientUID||event.kind==='rent'&&property.ownerUID===value.recipientUID)||value.recipientRole==='owner'&&property.ownerUID!==value.recipientUID)return null;
  if(value.recipientRole==='tenant'&&event.kind==='rent'){const links=await db.collection('relationship_links').where('propertyId','==',property.id).limit(101).get();if(links.docs.length>100||!accepted(property,tenant,links.docs.map(doc=>({...doc.data(),id:doc.id}))))return null;}
  if(value.recipientRole==='admin'&&(event.kind!=='rent'||event.offset!==-7))return null;
  let address='';

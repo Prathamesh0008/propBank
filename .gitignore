@@ -40,3 +40,5 @@ phase-1-security/private-inventory.local.json
 
 # Local live-notification attempt journals (contain recipient/provider metadata)
 .notification-live-test-*.json
+.vercel
+.env*

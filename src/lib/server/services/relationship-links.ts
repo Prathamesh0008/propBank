@@ -158,7 +158,32 @@ export async function stageLinks(tx: Transaction, candidates: RecordData[], inte
   return Object.assign(() => { for (const claim of fresh) tx.create(links().doc(s(claim.id)), claim); mail.write(); }, {events: mail.events});
 }
 
-export async function throttleRelationshipAction(uid: string, action: string, limit: number) {
+export async function throttleRelationshipAction(
+  uid: string,
+  action: string,
+  limit: number,
+  options: {windowMs?: number; idempotencyKey?: string} = {},
+) {
+  if (options.windowMs !== undefined) {
+    const windowMs = options.windowMs;
+    if (!Number.isSafeInteger(windowMs) || windowMs < 1 || !Number.isInteger(limit) || limit < 1) {
+      throw new ApiError(400, 'Invalid relationship request throttle');
+    }
+    const ref = getDatabase().collection('relationship_link_limits').doc(hash(`${uid}:${action}:rolling`));
+    await getDatabase().runTransaction(async tx => {
+      const now = Date.now();
+      const current = await tx.get(ref), data = current.data() || {};
+      const active = Array.isArray(data.events)
+        ? data.events.filter((event: unknown): event is RecordData => isRecord(event)
+          && typeof event.at === 'number' && now - event.at < windowMs)
+        : [];
+      if (options.idempotencyKey && active.some((event: RecordData) => event.idempotencyKey === options.idempotencyKey)) return;
+      if (active.length >= limit) throw new ApiError(429, 'Too many relationship requests. Please wait a minute.');
+      active.push({at: now, ...(options.idempotencyKey ? {idempotencyKey: options.idempotencyKey} : {})});
+      tx.set(ref, {events: active, expiresAt: new Date(now + windowMs * 2)});
+    });
+    return;
+  }
   const minute = Math.floor(Date.now() / 60000);
   const ref = getDatabase().collection('relationship_link_limits').doc(hash(`${uid}:${action}:${minute}`));
   await getDatabase().runTransaction(async tx => {

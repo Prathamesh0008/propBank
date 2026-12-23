@@ -50,9 +50,12 @@ export default function AgreementWorkflow({renew}:{renew:boolean}) {
   const [terms,setTerms]=useState<Record<string,string>>({});const [notice,setNotice]=useState('1 Month');
   const [start,setStart]=useState(new Date().toISOString().slice(0,10));const [end,setEnd]=useState('');
   const [busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[failure,setFailure]=useState('');
+  const [contactBusy,setContactBusy]=useState(false),[contactFeedback,setContactFeedback]=useState(''),[contactFailure,setContactFailure]=useState(''),[contactEmailNote,setContactEmailNote]=useState('');
+  const contactSubmitting=useRef(false),contactIdempotencyKey=useRef('');
   const query=useQuery({queryKey:['agreement',propertyId,user?.uid],enabled:!!user&&!!propertyId,queryFn:()=>workflowRequest<{property:WorkflowProperty}>(`properties/${propertyId}`)});
   const property=query.data?.property,owner=property?.ownerUID===user?.uid||property?.userRole==='admin';
   const member=owner||property?.userRole==='tenant';
+  const canContactAdmin=!!user&&!!property&&(property.ownerUID===user.uid||property.userRole==='tenant');
   const pending=property?.agreementRequest?.status==='pending'?property.agreementRequest:undefined;
   const consent=pending?.kind==='renewal'?pending:undefined;
   const renewalTenancies=property?.tenants?.filter(t=>t.isActive&&t.id)||[];
@@ -96,6 +99,22 @@ export default function AgreementWorkflow({renew}:{renew:boolean}) {
       setFeedback(action==='reject'?'Request rejected.':renew&&action==='approve'?'Renewal approved. Agreed terms updated.':!renew&&action==='terminate'?'Agreement terminated; history retained.':owner&&!renew?'Notice recorded. Final termination requires an owner decision.':'Request submitted; pending owner approval.');
     }catch(error){if(error instanceof FormRequestError&&error.kind==='validation'&&validationRoot.current){validationRoot.current.querySelectorAll<HTMLDetailsElement>('details[data-renewal-form]').forEach(section=>{section.open=true;});showFieldErrors(validationRoot.current,Object.fromEntries(Object.entries(error.fields).map(([key,value])=>[key.replace(/^terms\./,''),value])));}setFailure(error instanceof Error?error.message:'Could not save agreement');}finally{submitting.current=false;setBusy(false);}
   }
+  async function contactAdmin(){
+    if(!property||!canContactAdmin||contactSubmitting.current)return;
+    contactSubmitting.current=true;setContactBusy(true);setContactFailure('');setContactFeedback('');setContactEmailNote('');
+    if(!contactIdempotencyKey.current)contactIdempotencyKey.current=window.crypto.randomUUID();
+    try{
+      const result=await workflowRequest<{message:string;emailStatus:string}>('agreements/renewal-assistance',{propertyId:property.id,idempotencyKey:contactIdempotencyKey.current});
+      setContactFeedback('Your request has been sent to Admin.');
+      if(result.emailStatus==='sent')setContactEmailNote('The Admin email was accepted by the email provider; delivery confirmation is not available here.');
+      else if(['failed','exhausted','permanent_failure','reconciliation_required'].includes(result.emailStatus))setContactEmailNote('Your request is saved, but Admin email delivery needs attention.');
+      else setContactEmailNote('Admin email delivery is queued and may still be processing.');
+      contactIdempotencyKey.current='';
+    }catch(error){
+      setContactFailure(error instanceof Error?`${error.message} You can retry this request.`:'Could not send your request. Please try again.');
+    }finally{contactSubmitting.current=false;setContactBusy(false);}
+  }
+  const contactButton=<Button type="button" variant="outline" disabled={contactBusy} onClick={()=>void contactAdmin()}>{contactBusy?'Sending...':'Contact Admin'}</Button>;
   return <main ref={validationRoot} className={`container mx-auto max-w-5xl px-4 py-8 space-y-5 ${styles.workspace} ${renew?styles.renewal:''}`}>
     <Link className={styles.back} to="/manage-property">← Manage Property</Link>
     <Card className={styles.panel}><CardHeader><CardTitle>{renew?'Agreement Renewal':'Agreement termination'}</CardTitle></CardHeader><CardContent className="space-y-5">
@@ -115,17 +134,23 @@ export default function AgreementWorkflow({renew}:{renew:boolean}) {
             <h3>{consent.counterpartUID===user?.uid?`${consent.requestedBy===property.ownerUID?'Owner':'Tenant'} would like to renew this agreement.`:'Renewal request sent'}</h3><p>{consent.counterpartUID===user?.uid?'Accepting starts renewal preparation, not approval of the final rent or contract.':`Waiting for ${consent.requestedBy===property.ownerUID?'Tenant':'Owner'} approval.`}</p>
             {consent.requestedAt&&<p>Requested: {formatDisplayDateTime(consent.requestedAt)}</p>}
             {consent.counterpartUID===user?.uid&&<div className="flex flex-wrap gap-3"><Button disabled={busy} onClick={()=>void requestConsent('accept-consent')}>Accept Request</Button><Button variant="outline" disabled={busy} onClick={()=>void requestConsent('reject-consent')}>Decline Request</Button></div>}
+            {canContactAdmin&&<div className="flex flex-wrap gap-3">{contactButton}</div>}
           </>:<>
             {consentExpired&&<p role="status">This renewal request has expired. Request consent again to continue.</p>}
             {consent&&!consentCurrent&&!consentExpired&&<p role="status">The agreement has changed. New counterpart consent is required.</p>}
             {declined&&<p role="status">Renewal request declined. Your current agreement remains unchanged.</p>}
             {staleTarget&&<p role="status">This renewal link is no longer current. <Link to={`/renew-agreement/${property.id}`}>View current agreement renewal</Link></p>}
             {!consent&&!declined&&!completed&&hasEligibleAgreement(property)&&<p>Would you like to renew this agreement?</p>}
-            {isParty&&!staleTarget&&<Button disabled={busy||!hasEligibleAgreement(property)||renewalTenancies.length!==1} onClick={()=>setConfirmRenewal(true)}>Request Renewal</Button>}
+            <div className="flex flex-wrap gap-3">
+              {isParty&&!staleTarget&&<Button disabled={busy||!hasEligibleAgreement(property)||renewalTenancies.length!==1} onClick={()=>setConfirmRenewal(true)}>Request Renewal</Button>}
+              {canContactAdmin&&contactButton}
+            </div>
             {!isParty&&<p>The Owner or Tenant must request renewal first.</p>}{renewalTenancies.length===0&&<p>A confirmed tenancy is required. Contact Admin to review this property.</p>}
           </>}
         </section>}
-        {renew&&renewalReady&&<section className={styles.statePanel}><h3>{proposalPending?'Renewal agreement submitted.':'Renewal request accepted.'}</h3><p>{proposalPending?'Awaiting final Owner/Admin approval. Your current agreement remains unchanged.':'Prepare the new terms below. Final approval is still required.'}</p></section>}
+        {renew&&renewalReady&&<section className={styles.statePanel}><h3>{proposalPending?'Renewal agreement submitted.':'Renewal request accepted.'}</h3><p>{proposalPending?'Awaiting final Owner/Admin approval. Your current agreement remains unchanged.':'Prepare the new terms below. Final approval is still required.'}</p>{canContactAdmin&&<div className="flex flex-wrap gap-3">{contactButton}</div>}</section>}
+        {contactFailure&&<p role="alert" className="text-destructive">{contactFailure}</p>}
+        {contactFeedback&&<p role="status">{contactFeedback}{contactEmailNote&&<span className="block text-sm">{contactEmailNote}</span>}</p>}
         {member&&property.agreementStatus!=='terminated'&&(!renew||renewalReady)&&<form onSubmit={e=>{e.preventDefault();void submit('request');}} className="space-y-4">
           {renew?<>
             <details open data-renewal-form className={styles.formDetails}><summary>{proposalPending?'Review Renewal Agreement':'Prepare Renewal Agreement'}</summary>

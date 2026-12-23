@@ -128,7 +128,7 @@ export function propertyReminderEvents(property:RecordData,now:Date):ReminderCan
     for(const rentPeriod of [period,nextPeriod]){
       const resolved=rentForBillingPeriod(property,rentPeriod,tenant),dueDate=resolved.dueDate,amount=resolved.amount;
       const rentOffset=dueDate?calendarDays(local.date,dueDate):-1,paid=isRecord(ledger[rentPeriod])&&ledger[rentPeriod].status==='paid';
-      if(!paid&&amount&&[7,1,0].includes(rentOffset))for(const recipient of recipients)events.push({kind:'rent_due',...recipient,tenancyId,period:rentPeriod,amount,dueDate,offset:rentOffset,agreementVersion});
+      if(!paid&&amount&&[7,1,0].includes(rentOffset))for(const recipient of recipients.filter(r=>r.recipientRole==='tenant'&&r.recipientUID!==property.ownerUID))events.push({kind:'rent_due',...recipient,tenancyId,period:rentPeriod,amount,dueDate,offset:rentOffset,agreementVersion});
     }
     if(expiryDate&&[30,15,7].includes(expiryOffset))for(const recipient of recipients)events.push({kind:'agreement_expiry',...recipient,tenancyId,period:expiryDate.slice(0,7),amount:'',dueDate:expiryDate,offset:expiryOffset,agreementVersion});
   }

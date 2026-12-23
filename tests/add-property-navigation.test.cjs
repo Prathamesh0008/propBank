@@ -36,6 +36,7 @@ function harness(initial='/manage-property'){
 // account, Firebase, query or form workflows. The actual navigation adapter and
 // selection/category/page components above are used throughout.
 function handler(file,tag,label,attribute='onSelect',scope={}){
+ scope={adminIntake:false,leave:{canLeave:()=>true},...scope};
  const filename=path.resolve(file),source=ts.createSourceFile(filename,fs.readFileSync(filename,'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let expression;
  function visit(node){if(ts.isJsxElement(node)&&node.openingElement.tagName.getText(source)===tag&&node.children.filter(ts.isJsxText).map(child=>child.text).join('').trim()===label){const prop=node.openingElement.attributes.properties.find(prop=>ts.isJsxAttribute(prop)&&prop.name.getText(source)===attribute);if(prop?.initializer&&ts.isJsxExpression(prop.initializer))expression=prop.initializer.expression.getText(source);}ts.forEachChild(node,visit);}
  visit(source);assert.ok(expression,`Missing ${label} action`);return new Function(...Object.keys(scope),`return (${expression});`)(...Object.values(scope));

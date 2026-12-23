@@ -7,14 +7,14 @@ const source=()=>fs.readFileSync('src/features/properties/AddPropertyForm.tsx','
 const base=(category,structure)=>({propertyTitle:`${category} pricing`,propertyType:category,propertyCategory:category,structure,configuration:category==='residential'?'2 BHK':'',location:'Pune',ownerUID:'owner'});
 
 test('owner pricing appears once beside property purpose with amount-in-words helpers',()=>{
- const text=source(),purpose=text.indexOf('name="listingType"'),pricing=text.indexOf('Keep asking prices beside the listing purpose'),units=text.indexOf('{/* Unit Details */}');
+ const text=source(),purpose=text.indexOf('name="listingType"'),pricing=text.indexOf('name="securityDeposit"'),units=text.indexOf('>Unit Details</h3>');
  assert.ok(purpose>=0&&pricing>purpose&&units>pricing);
  for(const label of ['Expected Monthly Rent','Expected Security Deposit','Expected Selling Price','Finalized Monthly Rent','Finalized Security Deposit'])assert.match(text,new RegExp(label));
  assert.equal((text.match(/name="sellingPrice"/g)||[]).length,1);
  assert.equal((text.match(/name="securityDeposit"/g)||[]).length,1);
  assert.match(text,/Pre-Leased Sale/);assert.match(text,/To Manage/);
  assert.match(text,/\['rent','sell','sell_rent'\]\.includes\(listingType\|\|''\)/);
- assert.match(text,/private-management properties remain private/);
+ assert.match(text,/Optional reference image for private property management/);
  assert.ok((text.match(/<AmountInWords amount=\{field\.value\}\/\>/g)||[]).length>=3);
 });
 
