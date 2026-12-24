@@ -1,5 +1,5 @@
 export const CONNECTION_STATES = [
-  'verification_required', 'pending_owner_authorization', 'pending_tenant_acceptance',
+  'verification_required', 'pending_owner_acceptance', 'pending_owner_authorization', 'pending_tenant_acceptance',
   'pending_admin_verification', 'linked', 'rejected', 'expired',
 ] as const;
 export type ConnectionState = typeof CONNECTION_STATES[number];
@@ -41,6 +41,7 @@ export const connectionPending = (state: string) => !['linked', 'rejected', 'exp
 
 export const CONNECTION_LABELS: Record<ConnectionState, string> = {
   verification_required: 'Verification Required',
+  pending_owner_acceptance: 'Awaiting your acceptance',
   pending_owner_authorization: 'Awaiting Owner Approval',
   pending_tenant_acceptance: 'Awaiting Tenant Acceptance',
   pending_admin_verification: 'Awaiting Admin Verification',

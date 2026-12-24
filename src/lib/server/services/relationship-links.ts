@@ -244,7 +244,7 @@ export async function discoverFor(user: AuthenticatedUser) {
       const tenant = claim.tenantId ? (await tx.get(getDatabase().collection(COLLECTIONS.tenants).doc(s(claim.tenantId)))).data() : undefined;
       if (!property || !eligible(claim, property, tenant)) return false;
       const now = new Date();
-      tx.update(ref, {candidateUID: user.uid, status: claim.status === 'verification_required' ? claim.relationship === 'tenant' ? 'pending_tenant_acceptance' : 'pending_owner_authorization' : currentConnectionState(claim),
+      tx.update(ref, {candidateUID: user.uid, status: claim.status === 'verification_required' ? claim.relationship === 'tenant' ? 'pending_tenant_acceptance' : 'pending_owner_acceptance' : currentConnectionState(claim),
         ...(adoptEmail ? {recipientEmailNormalized: current.email, identityMethod: 'email', identityUpgradedAt: now} : {}),
         ...(claim.recipientEmailNormalized ? {emailVerifiedAt: now} : {phoneVerifiedAt: now}),
         version: Number(claim.version || 0) + 1, updatedAt: now});
@@ -382,7 +382,7 @@ export async function actOnRelationshipLink(request: Request) {
     }
     if(claim.adminIntake===true){if(action==='accept_admin_invitation'&&(!Number.isInteger(body.expectedTenancyRevision)||!Number.isInteger(body.expectedRentTermsVersion)||body.expectedTenancyRevision!==Number(property.tenancyRevision||0)||body.expectedRentTermsVersion!==Number(property.rentTermsVersion||0)))throw new ApiError(409,'Property rental terms changed; refresh and review before accepting');if(claim.confirmedByUID&&action==='accept_admin_invitation'){outcome=state;return;}const result=await applyAdminIntakeDecision(tx,user,ref,claim,property,action);outcome=result.status;invitationEvents.push(...result.events);intentIds.push(...result.intentIds);return;}
     if(action==='accept_owner_connection'){
-      if(claim.relationship!=='owner'||!identity.email||!canPreviewCandidate(claim,property)||!relationshipPropertyIdentified(property)||property.ownerUID||property.ownershipVerification!=='pending'||claim.candidateUID!==user.uid||property.submittedByUID===user.uid)throw new ApiError(409,'Owner connection changed; refresh and review it again');
+      if(claim.relationship!=='owner'||!['verification_required','pending_owner_acceptance','pending_owner_authorization'].includes(state)||!identity.email||!canPreviewCandidate(claim,property)||!relationshipPropertyIdentified(property)||property.ownerUID||property.ownershipVerification!=='pending'||claim.candidateUID!==user.uid||property.submittedByUID===user.uid)throw new ApiError(409,'Owner connection changed; refresh and review it again');
       const account=await getFirebaseAdminAuth().getUser(user.uid);
       if(!connectionAccountMatches(claim,account))throw new ApiError(409,'Owner identity changed; sign in and verify again');
       const canonical=await tx.get(getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',s(claim.propertyId)).limit(51));
