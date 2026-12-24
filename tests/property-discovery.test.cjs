@@ -6,7 +6,7 @@ test('category and budget use canonical prices and exclude unknown amounts witho
 function setup(initialURL='type=rent'){let params=new URLSearchParams(initialURL),cursor=0,values=[],effects=[],tree,calls=[],fail=false;const refs=[],deps=[],memos=[];let refCursor=0,effectCursor=0,memoCursor=0,sortCalls=0;const l=lib(),sort=l.sortDiscoveryProperties;l.sortDiscoveryProperties=(...args)=>{sortCalls++;return sort(...args)};const hooks={...React,useMemo:(fn,next)=>{const i=memoCursor++;if(!memos[i]||next.some((v,j)=>!Object.is(v,memos[i].deps[j])))memos[i]={value:fn(),deps:next};return memos[i].value},useState:initial=>{const i=cursor++;if(!(i in values))values[i]=initial;return[values[i],v=>values[i]=typeof v==='function'?v(values[i]):v]},useRef:initial=>{const i=refCursor++;return refs[i]||(refs[i]={current:initial})},useEffect:(fn,next)=>{const i=effectCursor++;if(!deps[i]||next.some((v,j)=>v!==deps[i][j])){deps[i]=next;effects.push(fn)}}};const rows=[{id:'A',title:'Synthetic Home',listingType:'rent',propertyType:'residential',expectedRent:20000,images:[]},{id:'B',title:'Synthetic Office',listingType:'rent',propertyType:'commercial',expectedRent:35000,images:[]}];
 const service={searchPropertyPage:async(q,type,condition,token,categories=[])=>{calls.push({q,type,condition,token,categories});if(fail)throw Error('fixture failure');return {properties:(type==='buy'?[]:token?[rows[0],{...rows[0],id:'C',title:'Synthetic Third'}]:rows).filter(p=>!categories.length||categories.includes(p.propertyType)),nextCursor:type==='rent'&&!token?'next':null}}};
 const out={},source=ts.transpileModule(fs.readFileSync('src/features/search/SearchResults.tsx','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
-new Function('exports','require',source)(out,name=>name==='@/lib/property-search-price'?require('./fixtures/native-server.cjs').isolated().load(name):name==='react'?hooks:name==='./discovery-filters'?l:name==='@/lib/property-presentation'?{propertyPricing:p=>({amount:p.expectedRent??null,monthly:true})}:name==='@/lib/property-address'?{formatPropertyAddress:()=> 'Pune'}:name==='@/lib/property-purpose'?{purposeLabel:()=> 'For Rent'}:name==='@/features/properties/PropertyPurposeSummary'?{__esModule:true,default:()=>null}:name==='@/lib/api-client'?{apiFetch:async()=>{throw Error('No mutations')}}:name==='@tanstack/react-query'?{useQueryClient:()=>({fetchQuery:o=>o.queryFn()})}:name==='@/lib/navigation'?{useSearchParams:()=>[params,p=>{params=p}],useNavigate:()=>()=>{},Link:'a'}:name==='@/services/propertyService'?{propertyService:service}:name==='@/hooks/use-toast'?{useToast:()=>({toast:()=>{}})}:name==='../../firebase'?{auth:{currentUser:null}}:name==='../../utils/config'?{API_BASE_URL:'/api'}:name==='@/lib/data-refresh'?{useDataRefresh:()=>{}}:name.endsWith('.css')?{__esModule:true,default:new Proxy({},{get:(_,k)=>String(k)})}:require(name));
+new Function('exports','require',source)(out,name=>(name==='@/lib/property-search-price'||name==='@/lib/property-category')?require('./fixtures/native-server.cjs').isolated().load(name):name==='react'?hooks:name==='./discovery-filters'?l:name==='@/lib/property-presentation'?{propertyPricing:p=>({amount:p.expectedRent??null,monthly:true})}:name==='@/lib/property-address'?{formatPropertyAddress:()=> 'Pune'}:name==='@/lib/property-purpose'?{purposeLabel:()=> 'For Rent'}:name==='@/features/properties/PropertyPurposeSummary'?{__esModule:true,default:()=>null}:name==='@/lib/api-client'?{apiFetch:async()=>{throw Error('No mutations')}}:name==='@tanstack/react-query'?{useQueryClient:()=>({fetchQuery:o=>o.queryFn()})}:name==='@/lib/navigation'?{useSearchParams:()=>[params,p=>{params=p}],useNavigate:()=>()=>{},Link:'a'}:name==='@/services/propertyService'?{propertyService:service}:name==='@/hooks/use-toast'?{useToast:()=>({toast:()=>{}})}:name==='../../firebase'?{auth:{currentUser:null}}:name==='../../utils/config'?{API_BASE_URL:'/api'}:name==='@/lib/data-refresh'?{useDataRefresh:()=>{}}:name.endsWith('.css')?{__esModule:true,default:new Proxy({},{get:(_,k)=>String(k)})}:require(name));
 const nodes=(n,p)=>!n||typeof n!=='object'?[]:[...(p(n)?[n]:[]),...React.Children.toArray(n.props?.children).flatMap(c=>nodes(c,p))];const text=n=>typeof n==='string'||typeof n==='number'?String(n):n&&typeof n==='object'?React.Children.toArray(n.props?.children).map(text).join(''):'';
 const render=()=>{cursor=refCursor=effectCursor=memoCursor=0;tree=out.default();const work=effects;effects=[];work.forEach(fn=>fn());};const settle=async()=>{render();await new Promise(r=>setImmediate(r));render();};return {settle,render,calls,sortCalls:()=>sortCalls,text:()=>text(tree),button:label=>nodes(tree,n=>n.type==='button'&&text(n).trim()===label)[0],changeURL:url=>{params=new URLSearchParams(url)},params:()=>params,fail:value=>fail=value,find:p=>nodes(tree,p)};
 }
@@ -27,3 +27,84 @@ test('canonical category resolution honors explicit legacy categories without su
 
 test('unrelated renders reuse sorted records while data and sort changes recompute',async()=>{const p=setup();await p.settle();const before=p.sortCalls(),requests=p.calls.length;p.render();p.render();assert.equal(p.sortCalls()-before,0);assert.equal(p.calls.length,requests);p.button('Load More Properties').props.onClick();await p.settle();assert.ok(p.sortCalls()>before);const loaded=p.sortCalls();p.find(n=>n.type==='select'&&n.props.value==='recommended')[0].props.onChange({target:{value:'price-high'}});await p.settle();assert.ok(p.sortCalls()>loaded);assert.equal(p.calls.length,requests+1);});
 test('new starting-price searches emit only minPrice while old maximum URLs still load',async()=>{const h=setup('type=rent&maxPrice=50000');await h.settle();assert.equal(h.params().get('maxPrice'),'50000');const select=h.find(n=>n.type==='select'&&n.props['aria-label']==='Starting Monthly Rent')[0];select.props.onChange({target:{value:'20000'}});h.render();h.find(n=>n.type==='form')[0].props.onSubmit({preventDefault(){}});await h.settle();assert.equal(h.params().get('minPrice'),'20000');assert.equal(h.params().has('maxPrice'),false);});
+test('commercial structure filters survive URL round-trip', () => {
+  const l = lib();
+
+  const filters = l.readDiscoveryFilters(
+    new URLSearchParams(
+      'type=rent&categories=commercial&structure=Office'
+    )
+  );
+
+  assert.equal(filters.structure, 'Office');
+
+  assert.equal(
+    l.discoveryParams(filters).get('structure'),
+    'Office'
+  );
+
+  assert.deepEqual(
+    l.readDiscoveryFilters(l.discoveryParams(filters)),
+    filters
+  );
+});
+
+test('commercial structure filtering excludes other structures', () => {
+  const l = lib();
+
+  const rows = [
+    { id: 'office', propertyType: 'commercial', structure: 'Office' },
+    { id: 'shop', propertyType: 'commercial', structure: 'Shop' },
+    { id: 'shed', propertyType: 'industrial', structure: 'Shed' }
+  ];
+
+  const filters = l.readDiscoveryFilters(
+    new URLSearchParams('categories=commercial&structure=Office')
+  );
+
+  assert.deepEqual(
+    l.filterDiscoveryProperties(rows, filters).map(p => p.id),
+    ['office']
+  );
+});
+
+test('industrial structure filtering supports all canonical structures', () => {
+  const l = lib();
+
+  const rows = ['Unit', 'RCC', 'Shed', 'Land'].map(structure => ({
+    id: structure,
+    propertyType: 'industrial',
+    structure
+  }));
+
+  for (const structure of ['Unit', 'RCC', 'Shed', 'Land']) {
+    const filters = l.readDiscoveryFilters(
+      new URLSearchParams(
+        `categories=industrial&structure=${structure}`
+      )
+    );
+
+    assert.deepEqual(
+      l.filterDiscoveryProperties(rows, filters).map(p => p.id),
+      [structure]
+    );
+  }
+});
+
+test('invalid or incompatible structures are cleared', () => {
+  const l = lib();
+
+  for (const query of [
+    'categories=residential&structure=Office',
+    'categories=commercial&structure=Shed',
+    'categories=industrial&structure=Office',
+    'categories=commercial,industrial&structure=Office'
+  ]) {
+    const filters = l.readDiscoveryFilters(
+      new URLSearchParams(query)
+    );
+
+    assert.equal(filters.structure, '');
+    assert.equal(l.discoveryParams(filters).has('structure'), false);
+  }
+});

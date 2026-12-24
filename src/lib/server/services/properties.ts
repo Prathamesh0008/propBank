@@ -156,6 +156,29 @@ export async function searchProperties(request:Request) {
   if(listingType==='manage')return listResponse([],{listingType});
   const projectCondition=params.get('projectCondition')||'';
   const bhk=categories.length===1&&categories[0]==='residential'?validBhk(params.get('bhk')):'';
+  const requestedStructure = params.get('structure') || '';
+
+const structureCategory =
+  categories.length === 1
+    ? parsePropertyCategory(categories[0])
+    : null;
+
+const structure =
+  structureCategory === 'commercial' ||
+  structureCategory === 'industrial'
+    ? PROPERTY_STRUCTURES[structureCategory].find(
+        option =>
+          option.toLowerCase() ===
+          requestedStructure.trim().toLowerCase()
+      ) || ''
+    : '';
+
+if (requestedStructure && !structure) {
+  throw new ApiError(
+    400,
+    'Choose a valid property structure'
+  );
+}
   if(params.get('bhk')&&!validBhk(params.get('bhk')))throw new ApiError(400,'Choose a valid BHK configuration');
   let query:Query=properties().where('isActive','==',true).where('moderationStatus','==','approved');
   if(listingType)query=['rent','sell'].includes(listingType)?query.where('listingType','in',listingType==='rent'?['rent','sell_rent']:['sell','sell_rent','pre_leased']):query.where('listingType','==',listingType);
@@ -165,6 +188,13 @@ export async function searchProperties(request:Request) {
   const matches=({property,raw}:{property:RecordData;raw:RecordData})=>{
     if(!matchesBhk(raw,bhk))return false;
     if(!matchesPublicCategory(categories,raw))return false;
+    if (
+  structure &&
+  s(raw.structure).trim().toLowerCase() !==
+    structure.toLowerCase()
+) {
+  return false;
+}
     if(projectCondition==='Preleased'&&property.listingType!=='pre_leased'&&property.projectCondition!=='Preleased')return false;
     if (!available(property,raw)||listingType==='rent'&&property.rentalStatus==='rented'||listingType&&property.listingType!==listingType&&!(listingType==='sell'&&property.listingType==='pre_leased')&&!(property.listingType==='sell_rent'&&['rent','sell'].includes(listingType))) return false;
     if (!term) return true;
@@ -174,7 +204,7 @@ export async function searchProperties(request:Request) {
   // BHK is evaluated against canonical and legacy records before filling a result
   // page. Bounded scanning retains an exact continuation ID, never a page-local filter.
   let page:{docs:DocumentSnapshot[];nextCursor:string|null;examined:number};
-  if(bhk){
+  if (bhk || structure) {
     const docs:DocumentSnapshot[]=[];let next:string|null=cursor,examined=0;
     do{const batch=await documentPage(query,Math.min(50,500-examined),next||'');examined+=batch.examined;
       next=batch.nextCursor;

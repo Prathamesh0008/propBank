@@ -264,36 +264,76 @@ class PropertyService {
     return this.legacyArray(data);
   }
 
-  async searchPropertyPage(query: string, listingType?: 'buy' | 'rent', projectCondition?: string,cursor='',categories:readonly string[]=[],bhk=''): Promise<PropertiesResponse> {
-    const headers = await this.getHeaders();
+  async searchPropertyPage(
+  query: string,
+  listingType?: 'buy' | 'rent',
+  projectCondition?: string,
+  cursor = '',
+  categories: readonly string[] = [],
+  bhk = '',
+  structure = ''
+): Promise<PropertiesResponse> {
+  const headers = await this.getHeaders();
 
-    // Build query parameters
-    const searchParams = new URLSearchParams({cursor});
-    if(bhk&&categories.length===1&&categories[0]==='residential')searchParams.set('bhk',bhk);
-    if(categories.length)searchParams.set('categories',categories.join(','));
-    if (query) searchParams.append('q', query);
-    if (listingType) {
-      // Map frontend types to backend types
-      const backendType = listingType === 'buy' ? 'sell' : 'rent';
-      searchParams.append('listingType', backendType);
-    }
-    if (projectCondition && projectCondition !== '') {
-      searchParams.append('projectCondition', projectCondition);
-    }
+  const searchParams = new URLSearchParams({ cursor });
 
-    const response = await apiFetch(`${API_BASE_URL}/properties/search?${searchParams.toString()}`, {
+  if (
+    bhk &&
+    categories.length === 1 &&
+    categories[0] === 'residential'
+  ) {
+    searchParams.set('bhk', bhk);
+  }
+
+  if (
+    structure &&
+    categories.length === 1 &&
+    (
+      categories[0] === 'commercial' ||
+      categories[0] === 'industrial'
+    )
+  ) {
+    searchParams.set('structure', structure);
+  }
+
+  if (categories.length) {
+    searchParams.set('categories', categories.join(','));
+  }
+
+  if (query) {
+    searchParams.append('q', query);
+  }
+
+  if (listingType) {
+    const backendType =
+      listingType === 'buy' ? 'sell' : 'rent';
+
+    searchParams.append('listingType', backendType);
+  }
+
+  if (projectCondition && projectCondition !== '') {
+    searchParams.append(
+      'projectCondition',
+      projectCondition
+    );
+  }
+
+  const response = await apiFetch(
+    `${API_BASE_URL}/properties/search?${searchParams.toString()}`,
+    {
       method: 'GET',
       headers,
-    });
-
-    const data: PropertiesResponse = await response.json();
-
-    if (!data.success) {
-      throw new Error('Failed to search properties');
     }
+  );
 
-    return data;
+  const data: PropertiesResponse = await response.json();
+
+  if (!data.success) {
+    throw new Error('Failed to search properties');
   }
+
+  return data;
+}
   async searchProperties(query:string,listingType?:'buy'|'rent',projectCondition?:string):Promise<Property[]>{return this.legacyArray(await this.searchPropertyPage(query,listingType,projectCondition));}
 
 }
