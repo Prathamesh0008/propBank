@@ -4,6 +4,7 @@ import {hasEligibleAgreement} from '@/lib/agreement-eligibility';
 import {propertyEmailContext} from '@/lib/email-design';
 import {getDatabase,COLLECTIONS} from '../firestore';
 import {ApiError,jsonResponse} from '../http';
+import {authorizedOwnerUID} from '../permissions';
 import type {AuthenticatedUser} from '../auth';
 import {wireValue,isRecord,stringValue as s,type RecordData} from './contracts';
 import {stageUserEvent,dispatchNotificationIntents,dispatchEmailOutbox,type TransactionalEmailEvent} from './transactional-email';
@@ -14,7 +15,7 @@ export const RENEWAL_CONSENT_ACTIONS=['request-consent','accept-consent','reject
 const active=(p:RecordData):RecordData[]=>Array.isArray(p.tenants)?p.tenants.filter((t:RecordData)=>t.isActive===true):[];
 /** Resolve exact verified relationships; never infer a counterparty from email or the first tenant. */
 export async function renewalParties(tx:FirebaseFirestore.Transaction,p:RecordData,id:string,user:AuthenticatedUser,selectedId?:string):Promise<RecordData>{
- if(user.uid!==p.ownerUID&&user.role!=='admin'&&!active(p).some(t=>t.userUID===user.uid))throw new ApiError(403,'Only this agreement owner or tenant may use renewal');
+ if(user.uid!==authorizedOwnerUID(p)&&user.role!=='admin'&&!active(p).some(t=>t.userUID===user.uid))throw new ApiError(403,'Only this agreement owner or tenant may use renewal');
  if(!hasEligibleAgreement(p))throw new ApiError(409,'An eligible active rental agreement is required');
  const rows=active(p),page=await tx.get(getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(101));
  if(page.docs.length>100)throw new ApiError(409,'Review tenancy history before renewing');
@@ -22,7 +23,7 @@ export async function renewalParties(tx:FirebaseFirestore.Transaction,p:RecordDa
  const embedded=selectedId?rows.find(t=>t.id===selectedId):rows.length===1?rows[0]:undefined;
  const snapshot=embedded&&page.docs.find(doc=>doc.id===embedded.id),tenant=snapshot?.data();
  if(!embedded||!tenant||tenant.propertyId!==id||tenant.ownerUID!==p.ownerUID||tenant.isActive!==true||tenant.linkConfirmationRequired===true||embedded.linkConfirmationRequired===true||!tenant.userUID||tenant.userUID!==embedded.userUID)throw new ApiError(409,'A confirmed canonical tenancy is required; ask Admin to review this agreement');
- if(user.uid!==p.ownerUID&&user.uid!==tenant.userUID&&user.role!=='admin')throw new ApiError(403,'Only this agreement owner or tenant may use renewal');
+ if(user.uid!==authorizedOwnerUID(p)&&user.uid!==tenant.userUID&&user.role!=='admin')throw new ApiError(403,'Only this agreement owner or tenant may use renewal');
  if(rows.length>1)throw new ApiError(409,'Multiple active tenancies require tenancy-specific agreement review; existing agreements have not changed');
  if(tenant.userUID===p.ownerUID)throw new ApiError(409,'Owner and tenant must be separate parties');
  for(const uid of [p.ownerUID,tenant.userUID]){
@@ -48,7 +49,7 @@ export async function renewalConsent(user:AuthenticatedUser,req:RecordData){
   const doc=await tx.get(ref);if(!doc.exists)throw new ApiError(404,'Property not found');
   const p:RecordData={...doc.data(),id};const current=isRecord(p.agreementRequest)?p.agreementRequest:null;
   const t=await renewalParties(tx,p,id,user,s(req.tenancyId)||s(current?.tenancyId));
-  if(user.uid!==p.ownerUID&&user.uid!==t.userUID)throw new ApiError(403,'Only an agreement party may request or give consent');
+ if(user.uid!==authorizedOwnerUID(p)&&user.uid!==t.userUID)throw new ApiError(403,'Only an agreement party may request or give consent');
   if(req.expectedRentTermsVersion!==undefined&&req.expectedRentTermsVersion!==Number(p.rentTermsVersion||0)||req.expectedTenancyRevision!==undefined&&req.expectedTenancyRevision!==Number(p.tenancyRevision||0))throw new ApiError(409,'Agreement changed; refresh before continuing','AGREEMENT_REVISION_CONFLICT');
   const history=Array.isArray(p.agreementHistory)?p.agreementHistory:[];if(history.length>=500)throw new ApiError(409,'Agreement history limit reached');
   const now=new Date();let next:RecordData,kind:string,recipient:string;

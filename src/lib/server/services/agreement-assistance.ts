@@ -5,7 +5,7 @@ import { formatPropertyAddress } from '@/lib/property-address';
 import { AccessError } from '../auth';
 import { COLLECTIONS, getDatabase } from '../firestore';
 import { ApiError, jsonResponse } from '../http';
-import { isPropertyTenant } from '../permissions';
+import { authorizedOwnerUID, isPropertyTenant } from '../permissions';
 import { escapeHtml } from './property-effects';
 import { identity, readObject } from './domain-contracts';
 import { isRecord, stringValue as s, type RecordData } from './contracts';
@@ -163,7 +163,7 @@ export async function requestAgreementRenewalAssistance(request: Request) {
     const propertySnapshot = await tx.get(propertyRef);
     if (!propertySnapshot.exists) throw new ApiError(404, 'Property not found');
     const property: RecordData = { ...propertySnapshot.data(), id: propertyId };
-    const owner = property.ownerUID === user.uid;
+    const owner = authorizedOwnerUID(property) === user.uid;
     const tenants = Array.isArray(property.tenants) ? property.tenants.filter(isRecord) : [];
     const tenant = isPropertyTenant(user, {
       ownerUID: s(property.ownerUID),

@@ -23,7 +23,7 @@ async function existingPropertyUpload(user:Awaited<ReturnType<typeof requireUser
   const property=await getProperty(id);
   safePath(id);
   if(!property)throw new ApiError(404,'Property not found; use a personal upload folder before creating a property');
-  if(member)await propertyMember(user,id);else requireOwnerOrAdmin(user,{ownerUID:s(property.ownerUID)});
+  if(member)await propertyMember(user,id);else requireOwnerOrAdmin(user,property);
 }
 async function uploadFolder(user:Awaited<ReturnType<typeof identity>>,folder:string) {
   safePath(folder);const [namespace,id]=folder.split('/');

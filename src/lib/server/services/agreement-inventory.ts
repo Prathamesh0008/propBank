@@ -3,6 +3,7 @@ import { getDatabase, COLLECTIONS } from '../firestore';
 import { identity, readObject } from './domain-contracts';
 import {wireValue} from './contracts';
 import { ApiError, jsonResponse } from '../http';
+import {authorizedOwnerUID} from '../permissions';
 import { inventoryProposal, inventoryLocked, inventoryAnnexure, type AgreementInventory } from '@/lib/agreement-inventory';
 export async function tenantInventory(request: Request, id: string) {
     const user = await identity(request, true), db = getDatabase();
@@ -19,7 +20,7 @@ export async function tenantInventory(request: Request, id: string) {
         const p = property.data()!, entry = (p.tenants || []).find((t: any) => t.id === id);
         if (!entry)
             throw new ApiError(409, 'Tenancy relationship changed');
-        const owner = user.role === 'admin' || user.uid === p.ownerUID, linked = tenant.isActive === true && entry.isActive === true && tenant.linkConfirmationRequired !== true && entry.linkConfirmationRequired !== true && tenant.userUID === user.uid && entry.userUID === user.uid;
+        const owner = user.role === 'admin' || user.uid === authorizedOwnerUID(p), linked = tenant.isActive === true && entry.isActive === true && tenant.linkConfirmationRequired !== true && entry.linkConfirmationRequired !== true && tenant.userUID === user.uid && entry.userUID === user.uid;
         if (!owner && !linked)
             throw new ApiError(403, 'Tenancy inventory access required');
         if(JSON.stringify(wireValue(tenant.agreementInventory??null))!==JSON.stringify(wireValue(entry.agreementInventory??null)))throw new ApiError(409,'Inventory copies differ; reconcile before editing');

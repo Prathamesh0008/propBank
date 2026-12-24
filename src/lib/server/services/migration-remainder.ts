@@ -1,6 +1,6 @@
 import {documentPage,pageOptions} from '../query-pages';
 import {stagePropertyActivity,propertyOperationId,activePropertyTenants} from './property-activity';
-import {requirePropertyMember} from '../permissions';
+import {authorizedOwnerUID,requirePropertyMember} from '../permissions';
 import 'server-only';
 import { randomUUID,createHash } from 'node:crypto';
 import { AccessError, requireUser } from '../auth';
@@ -69,7 +69,7 @@ export async function listServiceRequests(request:Request) {
   else if(params.get('userUID')) {requireSelfOrAdmin(user,params.get('userUID')!);query=query.where('userUID','==',params.get('userUID'));}
   else return fail('Missing userUID parameter or admin access',400);
   const {size,cursor}=pageOptions(params,100),page=await documentPage(query,size,cursor);let records=page.docs.map(doc=>({...doc.data(),id:doc.id} as RecordData));
-  if(params.get('propertyId')&&user.role!=='admin') {const property=memberProperty;if(property?.ownerUID!==user.uid)records=records.filter(record=>record.userUID===user.uid);}
+ if(params.get('propertyId')&&user.role!=='admin') {const property=memberProperty;if(authorizedOwnerUID(property||{})!==user.uid)records=records.filter(record=>record.userUID===user.uid);}
   const data=records.map(wireValue);
   return jsonResponse({success:true,message:'Service requests fetched successfully',data,nextCursor:page.nextCursor,scope:'loaded-page'});
 }
@@ -154,7 +154,7 @@ export async function createReportOrReview(request:Request,kind:'report'|'review
     Object.assign(req,permitted);
   }
   if(kind==='review') {
-    const reviewerType=user.uid===property.ownerUID?'owner':isPropertyTenant(user,property)?'tenant':'';
+    const reviewerType=user.uid===authorizedOwnerUID(property)?'owner':isPropertyTenant(user,property)?'tenant':'';
     if(!reviewerType)return plainError('An active owner or tenant relationship is required to review this property',403);
     if(req.reviewerType&&req.reviewerType!==reviewerType)return plainError('Reviewer relationship does not match property',403);
     req.reviewerType=reviewerType;

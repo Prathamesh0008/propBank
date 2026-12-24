@@ -42,16 +42,27 @@ export async function verifyPropertyOwner(request:Request) {
   // Once any decision exists, every caller must provide its observed version.
   if((raw.expectedVersion===undefined?version!==0:raw.expectedVersion!==version))throw new ApiError(409,'Verification changed; refresh and retry');
   const requiredState=action==='reconsider'?'rejected':'pending';
-  if(p.createdAs!=='tenant'||p.ownershipVerification!==requiredState||p.ownerUID)throw new ApiError(409,'Property is not awaiting this verification decision');
+  if(p.createdAs!=='tenant'||p.ownershipVerification!==requiredState||(p.ownerUID&&action==='approve'&&p.ownerUID!==identity?.uid)||(p.ownerUID&&action==='reconsider'))throw new ApiError(409,'Property is not awaiting this verification decision');
   const relationships=await tx.get(db.collection(LINK_COLLECTION).where('propertyId','==',s(raw.propertyId)).where('relationship','==','owner'));
   const ownershipRequests=relationships.docs.filter(doc=>doc.data().relationship==='owner');
-  if(action==='approve'&&identity)for(const claim of ownershipRequests)if(currentConnectionState(claim.data())==='pending_admin_verification'&&(claim.data().candidateUID!==identity.uid||!connectionAccountMatches(claim.data(),identity)||claim.data().recipientEmailNormalized&&normalizeEmailAddress(p.reportedOwner?.email)!==claim.data().recipientEmailNormalized))throw new ApiError(409,'Claimant identity changed; review the ownership request again');
+  if(action==='reject'&&p.ownerUID&&!ownershipRequests.some(claim=>claim.data().candidateUID===p.ownerUID&&claim.data().confirmedByUID===p.ownerUID))throw new ApiError(409,'Provisional owner relationship requires review');
+  if(action==='approve'&&identity&&ownershipRequests.length){
+   const accepted=ownershipRequests.filter(claim=>currentConnectionState(claim.data())==='pending_admin_verification'&&claim.data().confirmedByUID===identity.uid);
+   if(accepted.length!==1||accepted[0].data().candidateUID!==identity.uid||!connectionAccountMatches(accepted[0].data(),identity)||accepted[0].data().recipientEmailNormalized&&normalizeEmailAddress(p.reportedOwner?.email)!==accepted[0].data().recipientEmailNormalized)throw new ApiError(409,'Owner connection is not accepted by this verified account');
+  }
   const history=Array.isArray(p.ownershipVerificationHistory)?p.ownershipVerificationHistory:[];
   if(history.length>=200)throw new ApiError(409,'Verification history limit reached');
   const now=new Date(),status=action==='approve'?'verified':action==='reject'?'rejected':'pending';
   const event:RecordData={action,actorUID:actor.uid,at:now,reason:action==='approve'?s(raw.reviewNote).trim():reason,previousStatus:p.ownershipVerification,status,version:version+1};
   const updates:RecordData={ownershipVerification:status,ownershipVerificationVersion:version+1,ownershipVerificationReviewerUID:actor.uid,ownershipVerificationReviewedAt:now,ownershipVerificationReason:action==='reject'?reason:'',ownershipVerificationHistory:[...history,event],updatedAt:now};
   const deferredWrites:Array<()=>void>=[];
+  if(action==='reject'&&p.ownerUID){
+   const tenants=await tx.get(db.collection(COLLECTIONS.tenants).where('propertyId','==',raw.propertyId));
+   const embedded=Array.isArray(p.tenants)?p.tenants:[];
+   if(tenants.docs.some(tenant=>tenant.data().ownerUID&&tenant.data().ownerUID!==p.ownerUID)||embedded.some((tenant:RecordData)=>tenant.ownerUID&&tenant.ownerUID!==p.ownerUID))throw new ApiError(409,'Tenancy owner relationships require review');
+   Object.assign(updates,{ownerUID:'',ownerEmail:'',ownerName:'',ownerPhone:'',ownerRole:'',tenants:embedded.map((tenant:RecordData)=>tenant.ownerUID===p.ownerUID?{...tenant,ownerUID:''}:tenant)});
+   for(const tenant of tenants.docs)if(tenant.data().ownerUID===p.ownerUID)deferredWrites.push(()=>tx.update(tenant.ref,{ownerUID:'',updatedAt:now}));
+  }
   if(action==='approve'&&identity) {
    if(p.submittedByUID===identity.uid||(p.tenants||[]).some((t:{userUID?:string;isActive?:boolean})=>t.isActive===true&&t.userUID===identity!.uid))throw new ApiError(400,'An active tenant cannot be linked as this property owner');
    const profile=await tx.get(db.collection(COLLECTIONS.users).doc(identity.uid));if(!profile.exists||profile.data()?.isActive===false)throw new ApiError(400,'Owner must have an active platform profile');
@@ -64,7 +75,7 @@ export async function verifyPropertyOwner(request:Request) {
   }
   verification={status,version:version+1,reason:updates.ownershipVerificationReason,history:updates.ownershipVerificationHistory};notify={title:p.title,submittedByUID:p.submittedByUID,ownerUID:updates.ownerUID||p.ownerUID,version:version+1};
   const intent=await stageUserEvent(tx,{actorUID:actor.uid,emailContext:{status:s(verification.status),rows:[{label:'Property',value:notify.title},{label:'Review feedback',value:verification.reason}]},eventType:`owner_verification.${action}`,eventId:`${s(raw.propertyId)}:${s(notify.version)}:${action}`,recipients:[...(notify.submittedByUID?[{uid:s(notify.submittedByUID),role:'tenant'}]:[]),...(notify.ownerUID?[{uid:s(notify.ownerUID),role:'owner'}]:[]),{uid:actor.uid,role:'admin'}],propertyId:s(raw.propertyId),recordId:s(raw.propertyId),templateId:'owner-verification-decision',subject:'Owner verification updated',title:'Owner verification updated',bodyHtml:`<p><strong>${escapeHtml(s(notify.title))}</strong>: ${escapeHtml(s(verification.status).replaceAll('_',' '))}.</p>${verification.reason?`<p>Reason: ${escapeHtml(s(verification.reason))}</p>`:''}`,bodyText:`${s(notify.title)}: ${s(verification.status).replaceAll('_',' ')}.${verification.reason?` Reason: ${s(verification.reason)}`:''}`,action:{label:'View property',path:`/manage-property/${s(raw.propertyId)}`}});intentIds.push(intent.id);intent.write();for(const write of deferredWrites)write();
-  for(const claim of ownershipRequests)tx.update(claim.ref,{version:Number(claim.data().version||0)+1,status:['expired','rejected'].includes(currentConnectionState(claim.data()))?currentConnectionState(claim.data()):action==='approve'?(claim.data().candidateUID&&claim.data().candidateUID!==identity?.uid?'rejected':'linked'):action==='reject'?'rejected':'verification_required',...(action==='approve'&&identity&&(!claim.data().candidateUID||claim.data().candidateUID===identity.uid)?{candidateUID:identity.uid}:{}),...(action==='approve'&&identity?{approvedOwnerUID:identity.uid}:{}),reviewerUID:actor.uid,reviewedAt:now,verificationVersion:version+1,updatedAt:now});
+  for(const claim of ownershipRequests)tx.update(claim.ref,{version:Number(claim.data().version||0)+1,status:action==='reconsider'?(claim.data().confirmedByUID?'pending_admin_verification':'verification_required'):['expired','rejected'].includes(currentConnectionState(claim.data()))?currentConnectionState(claim.data()):action==='approve'?(claim.data().candidateUID&&claim.data().candidateUID!==identity?.uid?'rejected':'linked'):'rejected',...(action==='approve'&&identity&&(!claim.data().candidateUID||claim.data().candidateUID===identity.uid)?{candidateUID:identity.uid}:{}),...(action==='approve'&&identity?{approvedOwnerUID:identity.uid}:{}),reviewerUID:actor.uid,reviewedAt:now,verificationVersion:version+1,updatedAt:now});
   tx.update(ref,updates);verification={status,version:version+1,reason:updates.ownershipVerificationReason,history:updates.ownershipVerificationHistory};notify={title:p.title,submittedByUID:p.submittedByUID,ownerUID:updates.ownerUID||p.ownerUID,version:version+1};
  });
  dispatchNotificationIntents(intentIds);

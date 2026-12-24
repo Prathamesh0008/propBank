@@ -23,7 +23,7 @@ test('valid acceptance still links only the exact canonical tenant and property'
 });
 
 test('missing and ambiguous canonical terms are omitted without a listing-price fallback',async()=>{
- const {app,claim}=await setup();delete app.state.tenants[claim.tenantId].monthlyRent;app.state.tenants[claim.tenantId].securityDeposit='';app.state.properties.P.tenants.push({id:'OTHER',isActive:true});const row=(await (await list(app,'tenant')).json()).connections[0];assert.equal(row.acceptanceReady,true);assert.equal(row.review.monthlyRent,undefined);assert.equal(row.review.securityDeposit,undefined);assert.match(row.reviewNotice,/missing terms/);
+ const {app,claim}=await setup();delete app.state.tenants[claim.tenantId].monthlyRent;app.state.tenants[claim.tenantId].securityDeposit='';app.state.properties.P.tenants.push({id:'OTHER',isActive:true});const row=(await (await list(app,'tenant')).json()).connections[0];assert.equal(row.acceptanceReady,true);assert.equal(row.review.monthlyRent,undefined);assert.equal(row.review.securityDeposit,undefined);assert.equal(row.reviewNotice,'Review the property and tenant before accepting this connection. Documentary ownership verification remains separate.');
 });
 
 test('legacy canonical records use their authoritative document ID when redundant stored id is absent',async()=>{

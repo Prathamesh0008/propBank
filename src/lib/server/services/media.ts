@@ -10,7 +10,7 @@ import {getR2Client,getR2Configuration} from '../r2';
 import {getFirebaseAdminAuth,getFirebaseAdminStorage} from '../firebase-admin';
 import {requireUser,userFromToken,AccessError,type AuthenticatedUser} from '../auth';
 import {ApiError,jsonResponse} from '../http';
-import {requireAdmin,requirePropertyMember} from '../permissions';
+import {authorizedOwnerUID,requireAdmin,requirePropertyMember} from '../permissions';
 import {fileFields,mediaId,restoreFileReferences} from '../file-projection';
 import {parseBase64,extractR2Key} from './r2-storage';
 
@@ -149,7 +149,7 @@ async function member(user:AuthenticatedUser,id:string) {
   return p;
 }
 export function filePropertyRelationships(p:RecordData) {
-  return {ownerUID:p.ownerUID,tenants:p.listingType==='manage'?[]:(p.tenants||[]).length?p.tenants:[{email:p.tenantEmail,isActive:p.rentalStatus==='rented'}]};
+  return {ownerUID:p.ownerUID,createdAs:p.createdAs,ownershipVerification:p.ownershipVerification,tenants:p.listingType==='manage'?[]:(p.tenants||[]).length?p.tenants:[{email:p.tenantEmail,isActive:p.rentalStatus==='rented'}]};
 }
 async function canReadBinding(user:AuthenticatedUser,binding:Binding,data:RecordData) {
   if(binding.collection==='siteSettings'){requireAdmin(user);return;}
@@ -160,7 +160,7 @@ async function canReadBinding(user:AuthenticatedUser,binding:Binding,data:Record
   if(binding.collection==='documents'&&p)await requireDocumentAccess(user,data,p);
   if(binding.collection==='admin_notifications'||binding.collection==='service_requests') {
     const requester=data.userUID||data.userId;
-    if(user.role!=='admin'&&user.uid!==p?.ownerUID&&user.uid!==requester)throw new AccessError(403,'Request file access required');
+    if(user.role!=='admin'&&user.uid!==authorizedOwnerUID(p||{})&&user.uid!==requester)throw new AccessError(403,'Request file access required');
   }else if(!p)throw new AccessError(403,'Property file access required');
 }
 async function liveBindings(data:RecordData,url:string) {

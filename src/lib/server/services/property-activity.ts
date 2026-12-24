@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {AccessError,type AuthenticatedUser} from '../auth';
 import {ApiError} from '../http';
 import {COLLECTIONS,getDatabase} from '../firestore';
-import {requirePropertyMember} from '../permissions';
+import {authorizedOwnerUID,requirePropertyMember} from '../permissions';
 import {formatPropertyAddress} from '@/lib/property-address';
 import {formatDisplayDateTime} from '@/lib/date-format';
 import {privateLeaseEvidence} from './document-access';
@@ -38,9 +38,9 @@ export async function stagePropertyActivity(tx:FirebaseFirestore.Transaction,use
   const listingAgent=user.role==='agent'&&property.submittedByUID===user.uid&&property.listingType!=='manage'&&event.eventType==='property.updated'&&event.type==='property_update'&&event.tenantScope==='none';
   if(!listingAgent)requirePropertyMember(user,property);
   const db=getDatabase(),now=new Date();
-  const ownerOrAdmin=user.role==='admin'||user.uid===property.ownerUID||listingAgent;
+  const ownerOrAdmin=user.role==='admin'||user.uid===authorizedOwnerUID(property)||listingAgent;
   const tenants=ownerOrAdmin&&(event.tenantScope==='none'||property.listingType==='manage'||event.document&&privateLeaseEvidence(event.document,property))?[]:await activePropertyTenants(tx,property);
-  if(!listingAgent&&user.role!=='admin'&&user.uid!==property.ownerUID&&(property.listingType==='manage'||!tenants.some(t=>t.userUID===user.uid)))throw new AccessError(403,'An active confirmed tenancy is required');
+  if(!listingAgent&&user.role!=='admin'&&user.uid!==authorizedOwnerUID(property)&&(property.listingType==='manage'||!tenants.some(t=>t.userUID===user.uid)))throw new AccessError(403,'An active confirmed tenancy is required');
   const eligible=property.listingType==='manage'||event.tenantScope==='none'||event.document&&privateLeaseEvidence(event.document,property)?[]:
     tenants.filter(t=>(!event.document?.sharingScope||event.document.sharingScope==='property'||event.document.sharingScope==='tenancy'&&t.id===event.document.tenancyId)&&(event.tenantScope!=='requester'||t.userUID===user.uid)&&(!event.tenantUIDs||event.tenantUIDs.includes(s(t.userUID))));
   const recipients=Array.from(new Set([...(event.notifyOwner===false||['private','admin'].includes(s(event.document?.sharingScope))?[]:[s(property.ownerUID)]),...eligible.map(t=>s(t.userUID))])).filter(uid=>uid&&uid!==user.uid)

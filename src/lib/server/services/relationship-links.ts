@@ -1,4 +1,4 @@
-import {relationshipReviewDetails,relationshipPropertyIdentified} from '@/lib/relationship-review';
+import {relationshipReviewDetails,ownerConnectionSummary,relationshipPropertyIdentified} from '@/lib/relationship-review';
 import {adminInvitationEligible} from '@/lib/admin-property-intake';
 import {applyAdminIntakeDecision} from './admin-intake-relationships';
 import {confirmedTenancyEmailContext} from '@/lib/email-design';
@@ -12,6 +12,7 @@ import { requireUser, AccessError } from '../auth';
 import { getFirebaseAdminAuth } from '../firebase-admin';
 import { COLLECTIONS, getDatabase } from '../firestore';
 import { ApiError, jsonResponse } from '../http';
+import {authorizedOwnerUID} from '../permissions';
 import { CONNECTION_STATES, CONNECTION_TTL_MS, connectionExpiry, currentConnectionState } from '@/lib/relationship-link-state';
 import { indianMobile } from '@/lib/indian-phone';
 import { normalizeEmailAddress } from '@/lib/email-address';
@@ -55,7 +56,7 @@ async function readInvitationTenant(claim:RecordData,tx?:Transaction):Promise<Re
 /** Bounded invitation preview permission, never general property membership. */
 function canPreviewCandidate(claim:RecordData,property:RecordData,tenant?:RecordData){
  if(terminal(claim)||!eligible(claim,property,tenant))return false;
- if(claim.relationship==='owner')return claim.adminIntake===true;
+ if(claim.relationship==='owner')return claim.adminIntake===true||property.createdAs==='tenant'&&property.ownershipVerification==='pending'&&claim.createdByUID===property.submittedByUID&&!!entries(property.tenants).find(row=>row.isActive===true&&row.userUID===claim.createdByUID);
  if(!tenant||tenant.id!==claim.tenantId||tenant.propertyId!==claim.propertyId||tenant.ownerUID!==property.ownerUID)return false;
  const embedded=entries(property.tenants).filter(row=>row.id===claim.tenantId);
  if(embedded.length!==1||embedded[0].isActive!==true||embedded[0].userUID||embedded[0].linkConfirmationRequired!==true)return false;
@@ -84,7 +85,7 @@ async function refreshState(ref: DocumentReference, user: AuthenticatedUser, ide
     let asOwner = false;
     if (claim.ownerUID === user.uid) {
       const property = (await tx.get(getDatabase().collection(COLLECTIONS.properties).doc(s(claim.propertyId)))).data();
-      asOwner = property?.ownerUID === user.uid;
+      asOwner = authorizedOwnerUID(property||{}) === user.uid;
     }
     if (!asAdmin && !asCandidate && !asOwner) return null;
     if (currentConnectionState(claim) !== claim.status) {
@@ -295,7 +296,7 @@ export async function listRelationshipLinks(request: Request) {
     if (seen.has(doc.id)) continue;
     const claim = await refreshState(doc.ref, user, identity, false, doc.data());
     if (!claim || claim.candidateUID !== user.uid || !matches(claim, identity) || claim.createdByUID === user.uid&&!claim.adminIntake) continue;
-    const property=!terminal(claim)&&(claim.adminIntake||claim.relationship==='tenant')?(await getDatabase().collection(COLLECTIONS.properties).doc(s(claim.propertyId)).get()).data():undefined;
+    const property=!terminal(claim)?(await getDatabase().collection(COLLECTIONS.properties).doc(s(claim.propertyId)).get()).data():undefined;
     let tenant=property?await readInvitationTenant(claim):undefined;
     const preview=!!property&&!!identity.email&&canPreviewCandidate(claim,property,tenant);
     if(preview&&claim.relationship==='owner'){
@@ -304,8 +305,13 @@ export async function listRelationshipLinks(request: Request) {
       const only:RecordData|undefined=snapshot?.exists?{...snapshot.data(),id:snapshot.id}:undefined;
       tenant=only?.isActive===true&&only.id===active[0]?.id&&only.propertyId===claim.propertyId&&only.ownerUID===property!.ownerUID?only:undefined;
     }
-    const review=preview?relationshipReviewDetails({...property!,id:claim.propertyId},tenant):undefined;
-    const row = {...safeClaim(doc.id, claim), viewer:'candidate' as const,acceptanceReady:preview&&relationshipPropertyIdentified(property!),...(review?{review,propertyLabel:[review.propertyName,review.unitNumber].filter(Boolean).join(' / ')}:{}),reviewNotice:preview&&!relationshipPropertyIdentified(property!)?'Property identification is incomplete. Ask the owner or support to correct it before accepting.':preview?'Only recorded terms are shown. Confirm any missing terms through a contact method you trust before accepting.':claim.relationship==='owner'&&!claim.adminIntake?'Property details remain private until documentary ownership evidence is independently verified. Request ownership verification or contact support; no ownership acceptance is available here.':'Property identification is unavailable or invitation authorization needs review. Do not accept; ask the owner or support to verify this request.'};
+    let review:RecordData|undefined;
+    if(preview&&claim.relationship==='owner'){
+      const tenantProfile=await getDatabase().collection(COLLECTIONS.users).doc(s(claim.createdByUID)).get();
+      review=ownerConnectionSummary({...property!,id:claim.propertyId},{tenantName:s(tenantProfile.data()?.name),requestStatus:'Awaiting Owner response',requestedAt:claim.createdAt});
+    }else if(preview)review=relationshipReviewDetails({...property!,id:claim.propertyId},tenant);
+    const propertyLabel=review?(claim.relationship==='owner'?s(review.propertyName):[s(review.propertyName),s(review.unitNumber)].filter(Boolean).join(' / ')):'';
+    const row = {...safeClaim(doc.id, claim), viewer:'candidate' as const,acceptanceReady:preview&&relationshipPropertyIdentified(property!),...(review?{review,propertyLabel:propertyLabel||`Property ${claim.propertyId}`}:{ }),reviewNotice:preview&&!relationshipPropertyIdentified(property!)?'Property identification is incomplete. Ask the tenant or support to correct it before accepting.':preview?'Review the property and tenant before accepting this connection. Documentary ownership verification remains separate.':'Property identification is unavailable or invitation authorization needs review.'};
     seen.add(doc.id); claims.push(row); connections.push(row);
   }
   for (const doc of invitationPages.flatMap(page => page.docs)) {
@@ -314,7 +320,7 @@ export async function listRelationshipLinks(request: Request) {
     const claim = await refreshState(doc.ref, user, identity, false, doc.data());
     if (!claim || claim.ownerUID !== user.uid || claim.relationship !== 'tenant') continue;
     const property = (await getDatabase().collection(COLLECTIONS.properties).doc(s(claim.propertyId)).get()).data();
-    if (!property || property.ownerUID !== user.uid) continue;
+    if (!property || authorizedOwnerUID(property) !== user.uid) continue;
     const state = currentConnectionState(claim);
     // The owner already has property authorization. No candidate UID, email,
     // name or contact is disclosed while this connection awaits approval.
@@ -337,7 +343,7 @@ export async function actOnRelationshipLink(request: Request) {
   try {body = await readObject(request, 4096);} catch {throw new ApiError(400, 'Invalid relationship request');}
   const action = s(body.action);
   if (Object.keys(body).some(key => !['action', 'claimId', 'expectedVersion','expectedTenancyRevision','expectedRentTermsVersion'].includes(key))) throw new ApiError(400, 'Relationship discovery and claims are scoped to your authenticated identity');
-  if (!['discover', 'request_owner_verification', 'confirm_tenancy', 'approve_tenancy', 'authorize_tenancy_invitation', 'accept_admin_invitation', 'reject'].includes(action)) throw new ApiError(400, 'Invalid relationship action');
+  if (!['discover', 'request_owner_verification', 'accept_owner_connection', 'confirm_tenancy', 'approve_tenancy', 'authorize_tenancy_invitation', 'accept_admin_invitation', 'reject'].includes(action)) throw new ApiError(400, 'Invalid relationship action');
   await throttleRelationshipAction(user.uid, action === 'discover' ? 'discover' : 'claim', action === 'discover' ? 20 : 10);
   if (action === 'discover') return jsonResponse({success: true, ...await discoverFor(user)});
   if (!/^[a-f0-9]{64}$/.test(s(body.claimId))) throw new ApiError(400, 'Invalid relationship reference');
@@ -355,7 +361,7 @@ export async function actOnRelationshipLink(request: Request) {
     const propertyRef = getDatabase().collection(COLLECTIONS.properties).doc(s(claim.propertyId)), property = (await tx.get(propertyRef)).data();
     const profile = (await tx.get(getDatabase().collection(COLLECTIONS.users).doc(user.uid))).data();
     if (!profile || profile.isActive === false || !property) throw new AccessError(403, 'Relationship request unavailable');
-    const asOwner = claim.relationship === 'tenant' && claim.ownerUID === user.uid && property.ownerUID === user.uid;
+    const asOwner = claim.relationship === 'tenant' && claim.ownerUID === user.uid && authorizedOwnerUID(property) === user.uid;
     const asCandidate = claim.candidateUID === user.uid && matches(claim, await connectionIdentity(user)) && (claim.createdByUID !== user.uid||claim.adminIntake===true);
     if (ownerAction ? !asOwner : action === 'reject' ? !asOwner && !asCandidate : !asCandidate) throw new AccessError(403, 'Relationship request unavailable');
     const state = currentConnectionState(claim);
@@ -375,6 +381,20 @@ export async function actOnRelationshipLink(request: Request) {
       if(!identity.email||!canPreviewCandidate(claim,property,nominated)||!relationshipPropertyIdentified(property))throw new ApiError(409,'Property identification or invitation verification is incomplete. Contact support before accepting.');
     }
     if(claim.adminIntake===true){if(action==='accept_admin_invitation'&&(!Number.isInteger(body.expectedTenancyRevision)||!Number.isInteger(body.expectedRentTermsVersion)||body.expectedTenancyRevision!==Number(property.tenancyRevision||0)||body.expectedRentTermsVersion!==Number(property.rentTermsVersion||0)))throw new ApiError(409,'Property rental terms changed; refresh and review before accepting');if(claim.confirmedByUID&&action==='accept_admin_invitation'){outcome=state;return;}const result=await applyAdminIntakeDecision(tx,user,ref,claim,property,action);outcome=result.status;invitationEvents.push(...result.events);intentIds.push(...result.intentIds);return;}
+    if(action==='accept_owner_connection'){
+      if(claim.relationship!=='owner'||!identity.email||!canPreviewCandidate(claim,property)||!relationshipPropertyIdentified(property)||property.ownerUID||property.ownershipVerification!=='pending'||claim.candidateUID!==user.uid||property.submittedByUID===user.uid)throw new ApiError(409,'Owner connection changed; refresh and review it again');
+      const account=await getFirebaseAdminAuth().getUser(user.uid);
+      if(!connectionAccountMatches(claim,account))throw new ApiError(409,'Owner identity changed; sign in and verify again');
+      const canonical=await tx.get(getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',s(claim.propertyId)).limit(51));
+      const active=canonical.docs.filter(doc=>doc.data().isActive===true),embedded=entries(property.tenants).filter(row=>row.isActive===true);
+      if(canonical.docs.length>50||active.length!==1||embedded.length!==1||active[0].id!==embedded[0].id||active[0].data().userUID!==claim.createdByUID||active[0].data().ownerUID&&active[0].data().ownerUID!==user.uid)throw new ApiError(409,'Tenancy relationship requires review');
+      const now=new Date();
+      // Acceptance records consent only. ownerUID is the privileged ownership
+      // association and is assigned only after Admin reviews documentary evidence.
+      tx.update(propertyRef,{relationshipHistory:[...entries(property.relationshipHistory),{action:'owner_connection_accepted',actorUID:user.uid,at:now}],updatedAt:now});
+      tx.update(ref,{status:'pending_admin_verification',version,candidateUID:user.uid,confirmedByUID:user.uid,confirmedAt:now,updatedAt:now});
+      outcome='pending_admin_verification';return;
+    }
     if (action === 'reject') {tx.update(ref, {status: 'rejected', version, rejectedByUID: user.uid, rejectedAt: new Date(), updatedAt: new Date()}); return;}
     const tenantRef = claim.tenantId ? getDatabase().collection(COLLECTIONS.tenants).doc(s(claim.tenantId)) : null;
     const tenant = tenantRef ? await readInvitationTenant(claim,tx) : undefined;
@@ -392,13 +412,14 @@ export async function actOnRelationshipLink(request: Request) {
     }
     if (action === 'request_owner_verification') {
       if (claim.relationship !== 'owner' || property.ownershipVerification !== 'pending') throw new ApiError(409, 'Ownership is not awaiting verification');
-      if (state === 'pending_admin_verification') return;
-      tx.update(ref, {status: 'pending_admin_verification', version, requestedByUID: user.uid, ...(claim.recipientEmailNormalized ? {emailVerifiedAt: new Date()} : {phoneVerifiedAt: new Date()}), requestedAt: new Date(), updatedAt: new Date()});
+      if (state === 'pending_admin_verification' && claim.confirmedByUID === user.uid) return;
+      const now=new Date();
+      tx.update(ref, {status: 'pending_admin_verification', version, confirmedByUID:user.uid, confirmedAt:claim.confirmedAt||now, requestedByUID: user.uid, ...(claim.recipientEmailNormalized ? {emailVerifiedAt: now} : {phoneVerifiedAt: now}), requestedAt: now, updatedAt: now});
       return;
     }
     if (claim.relationship !== 'tenant' || !tenant || !tenantRef) throw new ApiError(409, 'Tenancy invitation required');
     const ownerAuthorized = ownerAction || claim.authorizedByUID === property.ownerUID && claim.authorizedCandidateUID === user.uid;
-    if (ownerAction && (property.ownerUID !== user.uid || state !== 'pending_owner_authorization' || !claim.confirmedByUID)) throw new AccessError(403, 'Owner approval is not available');
+    if (ownerAction && (authorizedOwnerUID(property) !== user.uid || state !== 'pending_owner_authorization' || !claim.confirmedByUID)) throw new AccessError(403, 'Owner approval is not available');
     if (!ownerAction && action !== 'confirm_tenancy') throw new ApiError(400, 'Invalid tenancy action');
     const targetUID = s(ownerAction ? claim.confirmedByUID : user.uid);
     // Recheck current Firebase identity when the owner approves later.

@@ -15,6 +15,14 @@ test('private downloads reject anonymous, unrelated and expired users before sto
  assert.equal(app.objects.length,before);
  for(const uid of ['owner','tenant','admin']){const response=await get(app,doc.fileUrl,uid);assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.equal(response.headers.get('x-content-type-options'),'nosniff');assert.ok((await response.arrayBuffer()).byteLength>0);}
 });
+test('provisional Tenant-reported Owner cannot read private property media',async()=>{
+ const app=setup(),doc=await document(app,'tenant');
+ Object.assign(app.state.properties.P,{createdAs:'tenant',ownershipVerification:'pending'});
+ assert.equal((await get(app,doc.fileUrl,'owner')).status,403);
+ assert.equal((await get(app,doc.fileUrl,'tenant')).status,200);
+ app.state.properties.P.ownershipVerification='verified';
+ assert.equal((await get(app,doc.fileUrl,'owner')).status,200);
+});
 test('current tenancy is rechecked and knowing an object key never grants access',async()=>{
  const app=setup(),doc=await document(app);app.state.properties.P.tenants[0].isActive=false;app.state.properties.P.rentalStatus='available';assert.equal((await get(app,doc.fileUrl,'tenant')).status,403);
  assert.equal((await route(app,'media/[id]').GET(request('/media/managed/key','owner'),context('managed/key'))).status,404);
@@ -43,7 +51,7 @@ test('only published listing cover files become public; private-only assets cann
  assert.equal((await api.PUT(request('/properties/P','owner','PUT',{images:[privateImage],internalImages:[]}),context('P'))).status,200);assert.equal((await api.PATCH(request('/properties/P','admin','PATCH',{moderationAction:'approve',expectedRevision:app.state.properties.P.moderationRevision}),context('P'))).status,200);assert.equal((await get(app,privateImage,null)).status,401);
 });
 test('tenant-submitted photography remains private even when active and superficially available',async()=>{
- const app=setup(),url=await upload(app,'owner',{folder:'properties',identifier:'building'});app.state.properties.P.createdAs='tenant';app.state.properties.P.rentalStatus='available';
+ const app=setup(),url=await upload(app,'owner',{folder:'properties',identifier:'building'});app.state.properties.P.createdAs='tenant';app.state.properties.P.ownershipVerification='verified';app.state.properties.P.rentalStatus='available';
  assert.equal((await route(app,'properties/[id]').PUT(request('/properties/P','owner','PUT',{images:[url]}),context('P'))).status,200);assert.equal((await get(app,url,null)).status,401);
 });
 test('all failed and mixed batch uploads fail visibly and cannot return successful partial URLs',async()=>{

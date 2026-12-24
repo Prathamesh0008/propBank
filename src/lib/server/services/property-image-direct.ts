@@ -25,7 +25,7 @@ async function authorizeProperty(user:AuthenticatedUser,id:string,tx?:FirebaseFi
   if(!validId(id))throw new ApiError(400,'Invalid property reference');
   const ref=getDatabase().collection('properties').doc(id),snapshot=tx?await tx.get(ref):await ref.get();
   if(!snapshot.exists)throw new ApiError(404,'Property not found');
-  requireOwnerOrAdmin(user,{ownerUID:String(snapshot.data()?.ownerUID||'')});
+  requireOwnerOrAdmin(user,snapshot.data()||{});
 }
 function allowedOrigins(){
   const configured=process.env.PROPERTY_IMAGE_UPLOAD_ORIGINS||'https://prop-bank.vercel.app';

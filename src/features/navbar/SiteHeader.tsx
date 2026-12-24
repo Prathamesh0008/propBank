@@ -9,7 +9,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from '@/contexts/AuthContext';
 import HomepageHeader from './HomepageHeader';
 
-const SiteHeader = () => {
+const SiteHeader = ({adminMode=false}:{adminMode?:boolean}) => {
   const pathname = usePathname();
   const {user,profileStatus,signOut}=useAuth();
   const [isOpen, setIsOpen] = useState(false);
@@ -67,6 +67,7 @@ const SiteHeader = () => {
 
   return <HomepageHeader
     pathname={pathname || "/"}
+    adminMode={adminMode}
     user={user} profileStatus={profileStatus} userName={userName} userEmail={userEmail}
     userPhone={userPhone} userRole={userRole} isOpen={isOpen}
     onOpenChange={setIsOpen} handleLogout={handleLogout}

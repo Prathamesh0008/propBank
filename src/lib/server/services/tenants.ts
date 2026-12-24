@@ -15,7 +15,7 @@ import {normalizeNextAgreementDraft,sameNextAgreementDraft,validateNextAgreement
 import {indianMobile} from '@/lib/indian-phone';
 import { getDatabase, COLLECTIONS } from '../firestore';
 import { AccessError } from '../auth';
-import { requireOwnerOrAdmin, requireSelfOrAdmin } from '../permissions';
+import { authorizedOwnerUID, requireOwnerOrAdmin, requireSelfOrAdmin } from '../permissions';
 import { ApiError, jsonResponse, plainError } from '../http';
 import { model, storeModel, wireModel, wireValue, isRecord, stringValue as s, type RecordData } from './contracts';
 import { identity, propertyMember, readObject, getRecord, getRecords } from './domain-contracts';
@@ -45,7 +45,7 @@ export async function createTenants(request:Request) {
   if(tenants.length>1)throw new ApiError(409,'Only one tenant may be added at a time. Use Manage Existing Tenancy.','TENANCY_ALREADY_ASSIGNED');
   const ref=getDatabase().collection(COLLECTIONS.properties).doc(s(req.propertyId));const snapshot=await ref.get();
   if(!snapshot.exists)return plainError('Property not found',404);
-  const raw=snapshot.data()||{};const property=model('Property',raw);requireOwnerOrAdmin(user,{ownerUID:s(property.ownerUID)});
+  const raw=snapshot.data()||{};const property=model('Property',raw);requireOwnerOrAdmin(user,raw);
   if(req.ownerUID!==property.ownerUID)throw new AccessError(403,'Property owner access required');
   const added:RecordData[]=[],inventoryInputs=new Map<string,unknown>();
   for(const value of tenants) {
@@ -65,7 +65,7 @@ export async function createTenants(request:Request) {
   await getDatabase().runTransaction(async tx=>{
     invitationEvents=[];
     const fresh=await tx.get(ref);if(!fresh.exists)throw new AccessError(403,'Property access required');
-    requireOwnerOrAdmin(user,{ownerUID:s(fresh.data()?.ownerUID)});
+    requireOwnerOrAdmin(user,fresh.data()||{});
     if(fresh.data()?.ownerUID!==req.ownerUID)throw new AccessError(403,'Property owner changed');
     if(req.expectedPropertyUpdatedAt){const at=fresh.data()?.updatedAt,millis=at?.toDate?at.toDate().getTime():new Date(at||0).getTime();if(millis!==new Date(s(req.expectedPropertyUpdatedAt)).getTime())throw new ApiError(409,'Property changed; reload before saving');}
     for(const tenant of added){try{tenant.agreementInventory=inventoryProposal(inventoryInputs.has(s(tenant.id))?inventoryInputs.get(s(tenant.id)):propertyInventory(fresh.data()?.furnishedChecklist),user.uid,0);}catch(error){throw new ApiError(400,error instanceof Error?error.message:'Invalid inventory');}}
@@ -116,7 +116,8 @@ export async function listTenants(request:Request) {
 }
 export async function getTenant(request:Request,id:string) {
   const user=await identity(request);const tenant=await getRecord(COLLECTIONS.tenants,id,'Tenant');if(!tenant)return plainError('Tenant not found',404);
-  if(user.role!=='admin'&&user.uid!==tenant.ownerUID&&(tenant.isActive!==true||user.uid!==tenant.userUID))throw new AccessError(403,'Tenant access required');
+  const property=(await getDatabase().collection(COLLECTIONS.properties).doc(s(tenant.propertyId)).get()).data();
+  if(!property||user.role!=='admin'&&user.uid!==authorizedOwnerUID(property)&&(tenant.isActive!==true||user.uid!==tenant.userUID))throw new AccessError(403,'Tenant access required');
   return jsonResponse({success:true,tenant:{...wireModel('Tenant',tenant),effectiveMonthlyRent:rentForBillingPeriod(tenant,localRentDate(tenant).slice(0,7)).amount}});
 }
 export async function updateTenant(request:Request,id:string) {
@@ -126,7 +127,9 @@ export async function updateTenant(request:Request,id:string) {
   const expectedPropertyUpdatedAt=s(updates.expectedPropertyUpdatedAt);delete updates.expectedPropertyUpdatedAt;
   const tenantSnapshot=await collection().doc(id).get();if(!tenantSnapshot.exists)return plainError('Tenant not found',404);
   const tenant={...tenantSnapshot.data(),...model('Tenant',tenantSnapshot.data()||{})};
-  requireOwnerOrAdmin(user,{ownerUID:s(tenant.ownerUID)});
+  const ownerProperty=(await getDatabase().collection(COLLECTIONS.properties).doc(s(tenant.propertyId)).get()).data();
+  if(!ownerProperty||ownerProperty.ownerUID!==tenant.ownerUID)throw new AccessError(403,'Owner relationship changed');
+  requireOwnerOrAdmin(user,ownerProperty);
   try{assertPersonalAddressKeys(updates);}catch(error){return plainError(error instanceof Error?error.message:'Invalid address',400);}
   if('previousAddressVersion' in updates)return plainError('Previous address version is server controlled',400);
   const expectedPreviousAddressVersion=updates.expectedPreviousAddressVersion;delete updates.expectedPreviousAddressVersion;
@@ -265,7 +268,7 @@ async function syncTenant(id:string,updates:RecordData,user:Awaited<ReturnType<t
     const propertyUpdatedAt=property.data()?.updatedAt;
     const propertyUpdatedMillis=propertyUpdatedAt?.toDate?propertyUpdatedAt.toDate().getTime():new Date(propertyUpdatedAt||0).getTime();
     if(expectedPropertyUpdatedAt&&propertyUpdatedMillis!==new Date(expectedPropertyUpdatedAt).getTime())throw new ApiError(409,'Property or agreement details changed; refresh before saving tenant details');
-    requireOwnerOrAdmin(user,{ownerUID:s(property.data()?.ownerUID)});
+    requireOwnerOrAdmin(user,property.data()||{});
     if(property.data()?.ownerUID!==tenant.ownerUID)throw new AccessError(403,'Tenant owner relationship changed');
     try{validateTenantRentSchedule(updates,tenant);}catch(error){throw new ApiError(400,error instanceof Error?error.message:'Invalid rent schedule');}
     reconcileRentTerms(tenant,updates,property.data()!,expectedRentTermsVersion??Number(tenant.rentTermsVersion||0));

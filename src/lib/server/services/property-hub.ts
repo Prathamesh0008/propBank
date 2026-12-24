@@ -8,7 +8,7 @@ import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {getDatabase,COLLECTIONS} from '../firestore';
 import {requireUser,AccessError} from '../auth';
-import {isPropertyTenant,requireOwnerOrAdmin} from '../permissions';
+import {authorizedOwnerUID,isPropertyTenant,requireOwnerOrAdmin} from '../permissions';
 import {ApiError,jsonResponse} from '../http';
 import {propertyMember,readObject,epoch} from './domain-contracts';
 import {propertyResponse,wireValue,isRecord} from './contracts';
@@ -40,7 +40,7 @@ export async function propertyHub(request:Request){
  if(related?.some(group=>group.partial))truncated=true;
  const hubs:RecordData[]=[],actions:RecordData[]=[];const today=todayIST();
  for(const p of properties){
-  const role=user.role==='admin'?'admin':p.ownerUID===user.uid?'owner':'tenant';
+  const role=user.role==='admin'?'admin':authorizedOwnerUID(p)===user.uid?'owner':'tenant';
   let permittedTenants=(p.tenants||[]).filter((t:RecordData)=>role!=='tenant'||t.linkConfirmationRequired!==true&&isPropertyTenant(user,{tenants:[t]}));
   // Canonical tenancy IDs bind legacy tenant-owned ledgers to this property.
   const canonicalRead=getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',p.id).limit(101).get();
@@ -132,7 +132,7 @@ export async function updatePropertyHub(request:Request){
    const notes=p.internalNotes||[];if(notes.length>=200)throw new ApiError(409,'Internal note limit reached');tx.update(ref,{internalNotes:[...notes,{id:randomUUID(),text:body.note.trim(),actorUID:user.uid,at:new Date()}]});return;
   }
   if(body.action!=='rent_ledger')throw new ApiError(400,'Invalid action');
-  requireOwnerOrAdmin(user,{ownerUID:p.ownerUID||''});
+  requireOwnerOrAdmin(user,p);
   if(!Number.isInteger(body.version)||body.version!==(p.rentLedgerVersion||0))throw new ApiError(409,'Rent ledger changed; refresh before saving');
   const month=body.month,status=body.status,receiptId=body.receiptId,notes=body.notes;
   const tenancyId=typeof body.tenancyId==='string'?body.tenancyId:undefined;

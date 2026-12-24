@@ -24,7 +24,7 @@ import type { Query, DocumentSnapshot } from 'firebase-admin/firestore';
 import {publicListing} from '../../listing-policy';
 import { AccessError, requireUser } from '../auth';
 import { COLLECTIONS, SITE_SETTINGS_DOCUMENT, getDatabase } from '../firestore';
-import { requireOwnerOrAdmin, requireSelfOrAdmin, isPropertyTenant } from '../permissions';
+import { authorizedOwnerUID, requireOwnerOrAdmin, requireSelfOrAdmin, isPropertyTenant } from '../permissions';
 import { ApiError, jsonResponse } from '../http';
 import { projections } from './go-contracts';
 import { model, storeModel, propertyReadValues, propertyResponse, publicPropertyResponse, ownerReviewFields, isRecord, stringValue as s, type RecordData } from './contracts';
@@ -48,7 +48,7 @@ const properties = () => getDatabase().collection(COLLECTIONS.properties);
 function requirePropertyEditor(user:Awaited<ReturnType<typeof requireUser>>,property:RecordData) {
   if(property.listingType==='manage'&&user.role!=='admin'&&property.ownerUID!==user.uid)throw new AccessError(403,'Owner access required');
   if(user.role==='agent'&&property.submittedByUID===user.uid)return;
-  requireOwnerOrAdmin(user,{ownerUID:s(property.ownerUID)});
+  requireOwnerOrAdmin(user,property);
 }
 function fromDocument(doc:DocumentSnapshot,defaults=true):RecordData {
   const property={...doc.data(),...model('Property',propertyReadValues(doc.data() || {}))};
@@ -173,7 +173,7 @@ export async function readProperty(request:Request,id:string) {
     const user=await requireUser(request);
     const tenants=Array.isArray(property.tenants)?property.tenants:[];
     const relationships={ownerUID:s(property.ownerUID),tenants:(tenants.length?tenants:[{email:s(property.tenantEmail),isActive:property.rentalStatus==='rented'}]) as Parameters<typeof isPropertyTenant>[1]['tenants']};
-    const role=user.role==='admin'?'admin':user.uid===property.ownerUID?'owner':user.role==='agent'&&user.uid===property.submittedByUID?'agent':isPropertyTenant(user,relationships)?'tenant':'';
+    const role=user.role==='admin'?'admin':user.uid===authorizedOwnerUID(property)?'owner':user.role==='agent'&&user.uid===property.submittedByUID?'agent':isPropertyTenant(user,relationships)?'tenant':'';
     if(property.listingType==='manage'&&!['owner','admin'].includes(role))throw new AccessError(403,'Owner access required');
     if(role){const response=propertyResponse(property,'normal',role);if(['owner','admin'].includes(role)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();response.hasActiveTenancy=records.docs.length>50||propertyHasActiveTenancy(property,records.docs.map(d=>d.data()));const invitations=await getDatabase().collection('relationship_links').where('propertyId','==',id).limit(101).get();response.tenantIntakeBlocked=tenantIntakeBlocked(property,records.docs.map(d=>d.data()),invitations.docs.map(d=>d.data()));}return jsonResponse({success:true,property:response});}
   }
@@ -331,7 +331,7 @@ async function createPropertyRecord(request:Request,adminIntake=false) {
   if(req.rentalStatus==='rented') {
     let first=s(req.tenantFirstName),last=s(req.tenantLastName);
     if(!first&&!last&&req.tenantName) { const parts=s(req.tenantName).split(' '); first=parts[0];last=parts.slice(1).join(' '); }
-    const tenant=model('TenantInfo',{firstName:first,lastName:last,email:req.tenantEmail,phone:req.mobileNumber,paymentDueDate:req.paymentDueDate,monthlyRent:req.monthlyRent,leaseStartDate:req.agreementStartDate,leaseEndDate:req.agreementEndDate,noticePeriod:req.noticePeriod,emergencyContact:req.tenantEmergencyContact,previousAddress:req.tenantPreviousAddress,employmentStatus:req.tenantEmploymentStatus,employer:req.tenantEmployer,monthlyIncome:req.tenantMonthlyIncome,isMarried:req.tenantIsMarried,spouse:req.tenantSpouse,rentSchedule:req.rentSchedule,isActive:true,createdAt:now.toISOString().slice(0,19)+'Z',updatedAt:now.toISOString().slice(0,19)+'Z'});
+    const tenant=model('TenantInfo',{firstName:first,lastName:last,email:req.tenantEmail,phone:req.mobileNumber,paymentDueDate:req.paymentDueDate,monthlyRent:req.monthlyRent,securityDeposit:req.securityDeposit,escalationPercentage:req.escalationPercentage,escalationAmount:req.escalationAmount,leaseStartDate:req.agreementStartDate,leaseEndDate:req.agreementEndDate,noticePeriod:req.noticePeriod,emergencyContact:req.tenantEmergencyContact,previousAddress:req.tenantPreviousAddress,employmentStatus:req.tenantEmploymentStatus,employer:req.tenantEmployer,monthlyIncome:req.tenantMonthlyIncome,isMarried:req.tenantIsMarried,spouse:req.tenantSpouse,rentSchedule:req.rentSchedule,isActive:true,createdAt:now.toISOString().slice(0,19)+'Z',updatedAt:now.toISOString().slice(0,19)+'Z'});
     if(tenantCreated){tenant.userUID=user.uid;tenant.email=user.token.email||'';}
     else Object.assign(tenant,{userUID:'',phoneE164:validContact(req.mobileNumber),linkConfirmationRequired:true});
     if(adminIntake&&req.tenantAlternatePhone)tenant.alternatePhone=req.tenantAlternatePhone;
@@ -375,7 +375,7 @@ export async function updateProperty(request:Request,id:string) {
   validateCategoryEdit(req,existing);
   guardRentFields(req,existing);const expectedRentVersion=req.expectedRentTermsVersion??Number(existing.rentTermsVersion||0);delete req.expectedRentTermsVersion;for(const key of rentProtectedFields)delete req[key];
   if(!Number.isInteger(expectedRentVersion))return propertyError('Invalid rental terms version',400);
-  if(user.role!=='admin'&&user.uid!==existing.ownerUID&&isRecord(req.preLeased)&&'existingTenant' in req.preLeased)return propertyError('Only the owner or an administrator may edit existing tenant details',403);
+  if(user.role!=='admin'&&user.uid!==authorizedOwnerUID(existing)&&isRecord(req.preLeased)&&'existingTenant' in req.preLeased)return propertyError('Only the owner or an administrator may edit existing tenant details',403);
   if(user.role==='agent'&&existing.submittedByUID===user.uid) {
     const agentAllowed=new Set([...listingContentFields,'expectedAddressVersion','ownerUID','moderationAction','reason','expectedRevision']);
     if(Object.keys(req).some(key=>!agentAllowed.has(key)))return propertyError('Agents may edit listing content only',403);
@@ -479,7 +479,7 @@ async function writeProperty(id:string,updates:RecordData,user:Awaited<ReturnTyp
     candidates.push(await prepareLink('tenant',id,s(tenant.phone),user.uid,ownerUID,s(tenant.id),tenant.email));
   }
   if(create&&updates.adminIntake===true)for(const claim of candidates)Object.assign(claim,{adminIntake:true,adminAuthorizedByUID:user.uid});
-  const intents=create?candidates.map(claim=>({claimId:s(claim.id),email:claim.relationship==='owner'?(updates.reportedOwner as RecordData)?.email:(updates.tenants as RecordData[]|undefined)?.find(t=>t.id===claim.tenantId)?.email})):[];
+  const intents=create?candidates.map(claim=>({claimId:s(claim.id),email:claim.relationship==='owner'?(updates.reportedOwner as RecordData)?.email:(updates.tenants as RecordData[]|undefined)?.find(t=>t.id===claim.tenantId)?.email,...(claim.relationship==='owner'?{property:{id,title:updates.title,propertyType:updates.propertyType,propertyCategory:updates.propertyCategory,configuration:updates.configuration,structure:updates.structure,buildingName:updates.buildingName,structuredAddress:updates.structuredAddress,city:updates.city}}:{})})):[];
   let invitationEvents:TransactionalEmailEvent[]=[];
   const participantIds:string[]=[];
   const submittedUpdates={...updates},activityOperationId=randomUUID();let committedUpdates:RecordData={};

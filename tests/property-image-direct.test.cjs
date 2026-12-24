@@ -26,6 +26,13 @@ test('unauthenticated, unrelated owner and tenant cannot request existing-proper
  for(const [uid,propertyId,status] of [[null,'P',401],['other','P',403],['tenant','P',403],['owner','Q',403],['owner','missing',404]]){const t=setup(),result=await t.start(uid,{propertyId});assert.equal(result.response.status,status);assert.equal(t.signed.length,0);assert.equal(Object.keys(t.app.state.storage_objects||{}).length,0);}
  assert.equal((await setup().start('admin',{propertyId:'P'})).response.status,200);
 });
+test('a provisional Tenant-reported owner cannot sign an upload until documentary verification',async()=>{
+ const t=setup();Object.assign(t.app.state.properties.P,{createdAs:'tenant',ownershipVerification:'pending'});
+ assert.equal((await t.start('owner',{propertyId:'P'})).response.status,403);
+ assert.equal(t.signed.length,0);
+ t.app.state.properties.P.ownershipVerification='verified';
+ assert.equal((await t.start('owner',{propertyId:'P'})).response.status,200);
+});
 test('file boundaries are validated before signing, without accepting arbitrary object keys',async()=>{
  for(const size of [0,-1,1.5,20*1024*1024+1,'100']){const t=setup();assert.equal((await t.start('owner',{size})).response.status,400);assert.equal(t.signed.length,0);}
  for(const size of [1,4*1024*1024,20*1024*1024])assert.equal((await setup().start('owner',{size})).response.status,200);

@@ -6,10 +6,11 @@ import type { DocumentData, UpdateData } from 'firebase-admin/firestore';
 import { getDatabase, COLLECTIONS } from '../firestore';
 import { ApiError, jsonResponse } from '../http';
 import { AccessError, type AuthenticatedUser } from '../auth';
-import { requireAdmin } from '../permissions';
+import { authorizedOwnerUID, requireAdmin } from '../permissions';
+import {documentsById} from '../query-pages';
 import { identity, readObject } from './domain-contracts';
 import { getProperty } from './properties';
-import { parsePrice, stringValue } from './contracts';
+import { parsePrice, stringValue, type RecordData } from './contracts';
 import {
   escapeHtml,
   bestEffort,
@@ -43,17 +44,19 @@ function amount(value: unknown) {
 
 function canRead(
   user: AuthenticatedUser,
-  n: Negotiation
+  n: Negotiation,
+  property?: RecordData
 ) {
   return (
     user.role === 'admin' ||
-    [n.ownerUID, n.customerUID, n.brokerUID].includes(user.uid)
+    (property && authorizedOwnerUID(property)===user.uid && n.ownerUID===user.uid) ||
+    [n.customerUID, n.brokerUID].includes(user.uid)
   );
 }
 
 /** Customer participation does not authorize building identity or exact location. */
-function negotiationResponse(n:Negotiation,user:AuthenticatedUser) {
-  if(user.role==='admin'||user.uid===n.ownerUID||user.uid===n.brokerUID)return n;
+function negotiationResponse(n:Negotiation,user:AuthenticatedUser,property?:RecordData) {
+  if(user.role==='admin'||property&&user.uid===authorizedOwnerUID(property)&&user.uid===n.ownerUID||user.uid===n.brokerUID)return n;
   const fields=['id','propertyId','ownerUID','customerUID','brokerUID','originalAskingPrice','customerOffer','brokerProposedAmount','ownerCounterAmount','ownerApprovedAmount','finalAgreedAmount','status','version','createdAt','updatedAt'] as const;
   return {...Object.fromEntries(fields.map(key=>[key,n[key]])),propertyTitle:'Property',history:(n.history||[]).map(({action,actorUID,amount,at})=>({action,actorUID,amount,at}))};
 }
@@ -149,7 +152,7 @@ export async function createNegotiation(
   return jsonResponse(
     {
       success: true,
-      negotiation: negotiationResponse(n,user),
+      negotiation: negotiationResponse(n,user,property),
     },
     201
   );
@@ -199,12 +202,14 @@ export async function listNegotiations(
     Negotiation
   >();
 
+  const propertyRows=await documentsById(COLLECTIONS.properties,snapshots.flatMap(page=>page.docs.map(doc=>String((doc.data() as Negotiation).propertyId))));
+
   for (const snapshot of snapshots) {
     for (const doc of snapshot.docs) {
       const n =
         doc.data() as Negotiation;
 
-      if (canRead(user, n)) {
+      if (canRead(user, n,propertyRows.get(n.propertyId))) {
         rows.set(doc.id, n);
       }
     }
@@ -218,7 +223,7 @@ export async function listNegotiations(
 
   return jsonResponse({
     success: true,
-    negotiations:negotiations.map(n=>negotiationResponse(n,user)),
+    negotiations:negotiations.map(n=>negotiationResponse(n,user,propertyRows.get(n.propertyId))),
     limited: negotiations.length >= 100,
   });
 }
@@ -270,19 +275,16 @@ export async function updateNegotiation(
         const before =
           snapshot.data() as Negotiation;
 
-        if (!canRead(user, before)) {
-          throw new AccessError(
-            403,
-            'Negotiation access required'
-          );
-        }
-
         const propertyRef = getDatabase()
           .collection(COLLECTIONS.properties)
           .doc(before.propertyId);
 
         const property =
           await tx.get(propertyRef);
+
+        if (!canRead(user, before, property.data())) {
+          throw new AccessError(403,'Negotiation access required');
+        }
 
         if (
           !property.exists ||
@@ -348,7 +350,7 @@ export async function updateNegotiation(
           null;
 
         const owner =
-          before.ownerUID === user.uid;
+          authorizedOwnerUID(property.data()||{}) === user.uid && before.ownerUID === user.uid;
 
         const customer =
           before.customerUID === user.uid;
@@ -637,6 +639,6 @@ export async function updateNegotiation(
 
   return jsonResponse({
     success: true,
-    negotiation: negotiationResponse(result,user),
+    negotiation: negotiationResponse(result,user,await getProperty(result.propertyId)||{}),
   });
 }

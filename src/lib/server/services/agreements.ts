@@ -14,7 +14,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { getDatabase, COLLECTIONS } from '../firestore';
 import { ApiError, jsonResponse } from '../http';
-import { isPropertyTenant } from '../permissions';
+import { authorizedOwnerUID, isPropertyTenant } from '../permissions';
 import { wireValue, isRecord, stringValue as s, type RecordData } from './contracts';
 import { identity, readObject } from './domain-contracts';
 import { getUser } from './users';
@@ -77,7 +77,7 @@ async function agreement(request:Request,renew:boolean,tenantRequest:boolean) {
     const active=entries(property.tenants).filter(t=>t.isActive===true);
     const relationships=active.length?active:[{email:s(property.tenantEmail),isActive:property.rentalStatus==='rented'}];
     if(renew){
-      if(!tenantRequest&&property.ownerUID!==user.uid&&user.role!=='admin')throw new ApiError(403,'Only the owner or administrator may use this action');
+      if(!tenantRequest&&authorizedOwnerUID(property)!==user.uid&&user.role!=='admin')throw new ApiError(403,'Only the owner or administrator may use this action');
       if(tenantRequest&&!active.some(t=>t.userUID===user.uid))throw new ApiError(403,'Active tenant relationship required');
       tenant=await renewalParties(tx,{...property,id},id,user,s(req.tenancyId)||s(property.agreementRequest?.tenancyId));
       if(tenantRequest&&tenant.userUID!==user.uid)throw new ApiError(403,'Active tenant relationship required');
@@ -85,7 +85,7 @@ async function agreement(request:Request,renew:boolean,tenantRequest:boolean) {
       if(!isPropertyTenant(user,{tenants:relationships as Parameters<typeof isPropertyTenant>[1]['tenants']}))throw new ApiError(403,'Active tenant relationship required');
       tenant=active.find(t=>t.userUID===user.uid||!t.userUID&&s(t.email).toLowerCase()===user.token.email?.toLowerCase())||{};
     } else {
-      if(property.ownerUID!==user.uid&&user.role!=='admin')throw new ApiError(403,'Only the property owner can approve or terminate an agreement');
+      if(authorizedOwnerUID(property)!==user.uid&&user.role!=='admin')throw new ApiError(403,'Only the property owner can approve or terminate an agreement');
       tenant=active[0]||{name:property.tenantName,email:property.tenantEmail,phone:property.mobileNumber};
     }
     if(!renew&&!tenantRequest&&action==='terminate'&&property.agreementStatus==='terminated'){changed=false;return property;}

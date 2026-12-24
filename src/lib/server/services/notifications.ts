@@ -9,7 +9,7 @@ import { getDatabase, COLLECTIONS } from '../firestore';
 import { AccessError,type AuthenticatedUser } from '../auth';
 import {prepareFile,saveMediaRecord,prepareMediaBindings,restoreFileReferences} from './media';
 import {persistInquiry} from './enquiry-protection';
-import { requireAdmin, requireSelfOrAdmin, requireOwnerOrAdmin } from '../permissions';
+import { authorizedOwnerUID, requireAdmin, requireSelfOrAdmin, requireOwnerOrAdmin } from '../permissions';
 import { ApiError, jsonResponse, plainError } from '../http';
 import { model, storeModel, wireModel, stringValue as s, type RecordData } from './contracts';
 import { identity, propertyMember, readModel, readObject, knownFields, parseRFC3339, firestoreTime, goTimeString, epoch } from './domain-contracts';
@@ -44,7 +44,7 @@ export async function postNotification(request:Request) {
     if(user.role!=='admin'&&!allowed.includes(s(req.type)))throw new AccessError(403,'Internal notification types are server controlled');
     req.userId=user.uid;
     const profile=await getUser(user.uid);req.userName=profile?.name||'';req.userEmail=user.token.email||'';req.userPhone=profile?.phoneNumber||'';
-    if(req.propertyId&&['want_to_sell','want_to_sell_cancelled'].includes(s(req.type))) {const property=await getProperty(s(req.propertyId));requireOwnerOrAdmin(user,{ownerUID:s(property?.ownerUID)});}
+    if(req.propertyId&&['want_to_sell','want_to_sell_cancelled'].includes(s(req.type))) {const property=await getProperty(s(req.propertyId));requireOwnerOrAdmin(user,property||{});}
     if(req.propertyId&&['service_request','document_upload','other_service_request','legal_service_request'].includes(s(req.type))&&!await propertyMember(user,s(req.propertyId)))throw new ApiError(404,'Property not found');
   }
   if(req.type==='property_enquiry'&&req.propertyId) {const property=await getProperty(s(req.propertyId));if(!property||property.listingType==='manage')throw new ApiError(404,'Available property not found');if(!publicListing(property)&&actor)await propertyMember(actor,s(req.propertyId));}
@@ -118,7 +118,7 @@ export async function listNotifications(request:Request) {
   else {requireAdmin(user);query=query.orderBy('timestamp','desc');}
   const snapshot=await query.limit(100).get();let notifications:RecordData[]=[];
   for(const doc of snapshot.docs)try{const data=doc.data();if(user.role==='admin'&&data.participantReminder===true)continue;if(user.role!=='admin'&&data.lifecycle===true&&!(data.propertyActivity===true&&(data.userId===user.uid||Array.isArray(data.participantUIDs)&&data.participantUIDs.includes(user.uid))))continue;const personalRead=Array.isArray(data.readByUIDs)&&data.readByUIDs.includes(user.uid);if(user.role==='admin'&&(params.get('unread')==='true'&&personalRead||params.get('unread')==='false'&&!personalRead))continue;notifications.push({...model('AdminNotification',data),...(data.propertyActivity?{propertyActivity:true,status:typeof data.status==='string'?data.status:'',participantUIDs:data.participantUIDs||[]}:{}),...(paymentNoticeDestination(data,scopedProperty,propertyId,user.uid)?{destination:paymentNoticeDestination(data,scopedProperty,propertyId,user.uid)}:{}),...(propertyId&&data.propertyId===propertyId&&data.type==='rent_reminder'&&data.participantReminder===true&&data.userId===user.uid&&typeof data.tenantId==='string'&&data.tenantId&&!data.tenantId.includes('/')?{destination:`/manage-property?paymentHistory=${encodeURIComponent(propertyId)}&tenancyId=${encodeURIComponent(data.tenantId)}`}:{ }),isRead:user.role==='admin'?personalRead:data.isRead,id:doc.id,...(typeof data.relatedId==='string'?{relatedId:data.relatedId}:{})});}catch{/* Skip malformed legacy records. */}
-  if(propertyId&&user.role!=='admin') {const property=await getProperty(propertyId);if(property?.ownerUID!==user.uid)notifications=notifications.filter(n=>n.userId===user.uid||n.propertyActivity===true&&Array.isArray(n.participantUIDs)&&n.participantUIDs.includes(user.uid)||['agreement_termination','agreement_renewal'].includes(s(n.type)));}
+  if(propertyId&&user.role!=='admin') {const property=await getProperty(propertyId);if(authorizedOwnerUID(property||{})!==user.uid)notifications=notifications.filter(n=>n.userId===user.uid||n.propertyActivity===true&&Array.isArray(n.participantUIDs)&&n.participantUIDs.includes(user.uid)||['agreement_termination','agreement_renewal'].includes(s(n.type)));}
   notifications.sort((a,b)=>epoch(b.timestamp)-epoch(a.timestamp));return jsonResponse(notifications.map(n=>{const visible={...wireModel('AdminNotification',n),...(n.relatedId?{relatedId:n.relatedId}:{}),...(n.propertyActivity?{status:n.status}: {}),...(n.destination?{destination:n.destination}:{})};if(user.role!=='admin'&&n.propertyActivity===true){for(const key of ['tenantPart','ownerPart','reviewerType','tenantName','tenantEmail','tenantPhone','ownerPhone','ownerEmail','userEmail','userPhone'])delete visible[key];}if(user.role!=='admin'&&n.type==='agreement_termination')Object.assign(visible,{message:'Agreement termination activity was updated.',ownerEmail:'',ownerPhone:'',tenantEmail:'',tenantPhone:'',userEmail:'',userPhone:''});return visible;}));
 }
 export async function readNotification(request:Request,id:string) {

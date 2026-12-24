@@ -1,4 +1,5 @@
 import {invitationReviewPath} from '@/lib/email-links';
+import {ownerConnectionSummary} from '@/lib/relationship-review';
 import {renderTransactionalEmail} from '@/lib/email-design';
 import 'server-only';
 import { createHash } from 'node:crypto';
@@ -10,7 +11,7 @@ import { stringValue as s, type RecordData } from './contracts';
 import { emailDeliveryId, writeEmailOutbox, type TransactionalEmailEvent } from './transactional-email';
 import {DEFAULT_EMAIL_SENDER} from './resend';
 
-export type InvitationIntent = {claimId: string; email: unknown};
+export type InvitationIntent = {claimId: string; email: unknown; property?:RecordData};
 type Kind = 'owner' | 'tenant';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const escape = (value: string) => value.replace(/[&<>"']/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[character]!));
@@ -45,7 +46,7 @@ function publicOrigin(): string | null {
 }
 
 /** Only a fixed variant and trusted deployment configuration enter this layout. */
-export function invitationEmailTemplate(kind: Kind, adminIntake=false, registered=false, details:{claimId?:string;recipientName?:string}={}) {
+export function invitationEmailTemplate(kind: Kind, adminIntake=false, registered=false, details:{claimId?:string;recipientName?:string;tenantName?:string;property?:RecordData;requestedAt?:unknown}={}) {
   const origin = publicOrigin();
   if (!origin) return null;
   const baseVariant=variants[kind];
@@ -59,7 +60,11 @@ export function invitationEmailTemplate(kind: Kind, adminIntake=false, registere
   const cta=registered?variant.cta:'Create Account & Review Invitation';
   const supportEmail = normalizeEmailAddress(process.env.SUPPORT_EMAIL || process.env.FROM_EMAIL || DEFAULT_EMAIL_SENDER);
   const ignore = 'If you do not recognize this invitation, please ignore it or report it to our support team.';
-  return {subject,...renderTransactionalEmail(variant.heading,variant.paragraphs.map(text=>`<p>${escape(text)}</p>`).join('')+`<p>Report an unsolicited invitation or contact support${supportEmail?`: ${escape(supportEmail)}`:''}.</p>`,variant.paragraphs.join('\n\n')+`\n\nReport an unsolicited invitation or contact support${supportEmail?`: ${supportEmail}`:''}.`,{label:cta,path},{greeting:registered?details.recipientName:undefined,preheader:variant.paragraphs[0],nextStep:ignore+' This invitation does not verify an identity or authorize property access.'})};
+  const summary=kind==='owner'&&details.property?ownerConnectionSummary(details.property,{tenantName:details.tenantName,requestStatus:'Awaiting Owner response',requestedAt:details.requestedAt}):{};
+  const labels:Record<string,string>={propertyName:'Property',propertyType:'Property type',configuration:'Configuration',buildingName:'Building / society',locality:'Locality',city:'City',district:'District',tenantName:'Tenant',requestDate:'Requested',requestStatus:'Request status'};
+  const rows=Object.entries(summary).map(([key,value])=>({label:labels[key]||key,value:String(value)}));
+  if(rows.find(row=>row.label==='Property type'))rows.find(row=>row.label==='Property type')!.value=rows.find(row=>row.label==='Property type')!.value.replace(/^./,char=>char.toUpperCase());
+  return {subject,...renderTransactionalEmail(variant.heading,variant.paragraphs.map(text=>`<p>${escape(text)}</p>`).join('')+`<p>Report an unsolicited invitation or contact support${supportEmail?`: ${escape(supportEmail)}`:''}.</p>`,variant.paragraphs.join('\n\n')+`\n\nReport an unsolicited invitation or contact support${supportEmail?`: ${supportEmail}`:''}.`,{label:cta,path},{greeting:registered?details.recipientName:undefined,preheader:variant.paragraphs[0],nextStep:ignore+' This invitation does not verify an identity or authorize property access.',rows})};
 }
 
 /** Stage only explicit new-intake intents; callers never invoke this on discovery. */
@@ -76,7 +81,8 @@ export async function stageInvitationEmails(tx: Transaction, freshClaims: Record
     if (kind === 'tenant' && !claim.adminIntake && (!claim.ownerUID || claim.authorizedByUID !== claim.ownerUID || actor !== claim.ownerUID)) continue;
     if (!actor) continue;
     const recipientProfile=claim.candidateUID?(await tx.get(getDatabase().collection(COLLECTIONS.users).doc(s(claim.candidateUID)))).data():undefined;
-    const content = invitationEmailTemplate(kind,claim.adminIntake===true,!!claim.candidateUID,{claimId:s(claim.id),recipientName:typeof recipientProfile?.name==='string'?recipientProfile.name:undefined}), idempotencyKey = `relationship-invitation-v1-${hash(`${kind}:${s(claim.id)}`)}`;
+    const actorProfile=kind==='owner'?(await tx.get(getDatabase().collection(COLLECTIONS.users).doc(actor))).data():undefined;
+    const content = invitationEmailTemplate(kind,claim.adminIntake===true,!!claim.candidateUID,{claimId:s(claim.id),recipientName:typeof recipientProfile?.name==='string'?recipientProfile.name:undefined,tenantName:s(actorProfile?.name),property:intent.property,requestedAt:claim.createdAt}), idempotencyKey = `relationship-invitation-v1-${hash(`${kind}:${s(claim.id)}`)}`;
     const event: TransactionalEmailEvent = {
       eventType: `relationship.${kind}_invitation`, eventId: s(claim.id),
       recipientRole: `reported_${kind}_invitation`, recipientEmail: email,

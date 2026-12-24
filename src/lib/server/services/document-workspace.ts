@@ -8,10 +8,11 @@ import {documentPage,validId} from '../query-pages';
 import {fileFields,legacyFileUrl,mediaId} from '../file-projection';
 import {checkDocumentAccess,privateLeaseEvidence} from './document-access';
 import {epoch} from './domain-contracts';
+import {authorizedOwnerUID} from '../permissions';
 import type {RecordData} from './contracts';
 const sources=['documents','inspection_reports','service_requests','admin_notifications'] as const;
 export async function workspaceDocuments(request:Request,user:AuthenticatedUser,property:RecordData){
- const owner=user.uid===property.ownerUID,admin=user.role==='admin';
+ const owner=user.uid===authorizedOwnerUID(property),admin=user.role==='admin';
  let positions:Record<string,string|null>=Object.fromEntries(sources.map(source=>[source,'']));
  const cursor=new URL(request.url).searchParams.get('cursor');if(cursor){try{if(cursor.length>12000)throw Error();const decoded=JSON.parse(Buffer.from(cursor,'base64url').toString());if(decoded.uid!==user.uid||decoded.propertyId!==property.id||Object.keys(decoded.positions).sort().join()!==[...sources].sort().join()||Object.values(decoded.positions).some(value=>value!==null&&(typeof value!=='string'||value!==''&&!validId(value))))throw Error();positions=decoded.positions;}catch{throw new ApiError(400,'Invalid documents page; refresh the workspace');}}
  const rows:RecordData[]=[],db=getDatabase();

@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {requireUser,AccessError,type AuthenticatedUser} from '../auth';
 import {ApiError,jsonResponse} from '../http';
 import {getDatabase,COLLECTIONS} from '../firestore';
+import {authorizedOwnerUID} from '../permissions';
 import {getFirebaseAdminAuth} from '../firebase-admin';
 import {readObject} from './domain-contracts';
 import {accepted,ownerAccepted} from './rent-payment-relationships';
@@ -26,7 +27,7 @@ export async function readMonthlyRent(request:Request){
  const db=getDatabase(),doc=await db.collection(COLLECTIONS.properties).doc(id).get();if(!doc.exists)throw new ApiError(404,'Property not found');const p={...doc.data(),id} as Data;
  const [ts,ls]=await Promise.all([db.collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(101).get(),db.collection('relationship_links').where('propertyId','==',id).limit(101).get()]);
  if(ts.docs.length>100||ls.docs.length>100)throw new ApiError(409,'Tenancy relationships require review');
- const tenancies=rows(ts),links=rows(ls),role=user.role==='admin'?'admin':p.ownerUID===user.uid?'owner':'tenant';
+ const tenancies=rows(ts),links=rows(ls),role=user.role==='admin'?'admin':authorizedOwnerUID(p)===user.uid?'owner':'tenant';
  const authorized=tenancies.filter(t=>role!=='tenant'||t.userUID===user.uid);
  if(role==='tenant'&&p.listingType==='manage')throw new AccessError(403,'Owner access required');
  if(!authorized.length||requested&&!authorized.some(t=>t.id===requested))throw new AccessError(403,'Tenancy not permitted');
