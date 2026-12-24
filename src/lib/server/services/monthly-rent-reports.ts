@@ -6,18 +6,52 @@ import {getDatabase,COLLECTIONS} from '../firestore';
 import {authorizedOwnerUID} from '../permissions';
 import {getFirebaseAdminAuth} from '../firebase-admin';
 import {readObject} from './domain-contracts';
-import {accepted,ownerAccepted} from './rent-payment-relationships';
+import {
+  accepted,
+  ownerAccepted,
+  rentConnectedOwner
+} from './rent-payment-relationships';
 import {localRentDate,rentContract,rentDate} from '@/lib/rent-resolution';
 import {monthlyRentState,rentMonthOffset} from '@/lib/monthly-rent-report';
 import {stagePropertyActivity} from './property-activity';
-import {dispatchNotificationIntents} from './transactional-email';
+import {
+  dispatchNotificationIntents,
+  stageUserEvent
+} from './transactional-email';
 type Data=Record<string,any>;
 const valid=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=1500&&!v.includes('/');
 const monthOk=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v)&&Number(v.slice(0,4))>=1900;
 export const rentReportCollection=(id:string)=>getDatabase().collection(`tenants/${id}/rent_payment_reports`);
 const rows=(s:FirebaseFirestore.QuerySnapshot):Data[]=>s.docs.map(d=>({...d.data(),id:d.id}));
 async function accountActive(uid:string){const p=await getDatabase().collection(COLLECTIONS.users).doc(uid).get();if(!p.exists||p.data()?.isActive===false)return false;try{return !(await getFirebaseAdminAuth().getUser(uid)).disabled;}catch(e){if((e as {code?:string}).code==='auth/user-not-found')return false;throw e;}}
-function relationshipReason(p:Data,t:Data,links:Data[]){if(p.isActive!==true||p.status==='inactive'||['terminated','expired','cancelled','revoked'].includes(p.agreementStatus))return 'This property or agreement is not active.';if(!ownerAccepted(p))return 'Owner acceptance needs review.';if(!accepted(p,t,links))return 'Tenant acceptance or tenancy confirmation is pending.';return '';}
+function relationshipReason(
+  p: Data,
+  t: Data,
+  links: Data[]
+) {
+  if (
+    p.isActive !== true ||
+    p.status === 'inactive' ||
+    ['terminated', 'expired', 'cancelled', 'revoked']
+      .includes(p.agreementStatus)
+  ) {
+    return 'This property or agreement is not active.';
+  }
+
+  if (rentConnectedOwner(p, t, links)) {
+    return '';
+  }
+
+  if (!ownerAccepted(p)) {
+    return 'Owner acceptance needs review.';
+  }
+
+  if (!accepted(p, t, links)) {
+    return 'Tenant acceptance or tenancy confirmation is pending.';
+  }
+
+  return '';
+}
 const timestamp=(v:any)=>v?.toDate?.()?.toISOString()||(v instanceof Date?v.toISOString():typeof v==='string'?v:null);
 const version=(terms:string)=>createHash('sha256').update(terms).digest('hex');
 function publicPeriod(v:Data){const {terms,...safe}=v;return {...safe,...(terms?{version:version(terms)}:{})};}
@@ -33,7 +67,18 @@ export async function readMonthlyRent(request:Request){
  if(!authorized.length||requested&&!authorized.some(t=>t.id===requested))throw new AccessError(403,'Tenancy not permitted');
  if(!requested&&authorized.length>1)return jsonResponse({eligible:false,selectTenancy:true,role,reason:'Select the correct tenancy.',tenancies:authorized.map(t=>({id:t.id,name:[t.firstName,t.lastName].filter(Boolean).join(' ')||'Tenant'}))});
  const tenant=authorized.find(t=>t.id===requested)||authorized[0];let reason=relationshipReason(p,tenant,links);
- if(!reason&&(!await accountActive(p.ownerUID)||!await accountActive(tenant.userUID)))reason='Owner or tenant account needs review.';
+ const rentOwnerUID =
+  rentConnectedOwner(p, tenant, links) || p.ownerUID;
+
+if (
+  !reason &&
+  (
+    !await accountActive(rentOwnerUID) ||
+    !await accountActive(tenant.userUID)
+  )
+) {
+  reason = 'Owner or tenant account needs review.';
+}
  const today=localRentDate(p),month=today.slice(0,7),count=tenancies.filter(t=>t.isActive===true).length;
  const reports=rentReportCollection(tenant.id),currentDoc=await reports.doc(month).get(),nextMonth=rentMonthOffset(month,1),nextDoc=await reports.doc(nextMonth).get();
  const current=monthlyRentState(p,tenant,month,today,count,currentDoc.data()),next=monthlyRentState(p,tenant,nextMonth,today,count,nextDoc.data());
@@ -67,17 +112,88 @@ export async function reportMonthlyRentPaid(request:Request){
   if(!pd.exists||!td.exists)throw new AccessError(403,'Confirmed tenancy required');const p={...pd.data(),id} as Data,t={...td.data(),id:tenancyId} as Data;
   if(p.ownerUID===user.uid||t.userUID!==user.uid)throw new AccessError(403,'Only the confirmed Tenant can declare rent paid');
   if(p.listingType==='manage')throw new AccessError(403,'Owner access required');
-  if(ts.docs.length>100||ls.docs.length>100)throw new ApiError(409,'Tenancy relationships require review');const why=relationshipReason(p,t,rows(ls));if(why)throw new ApiError(409,why);
-  const [op,tp]=await Promise.all([tx.get(db.collection(COLLECTIONS.users).doc(p.ownerUID)),tx.get(db.collection(COLLECTIONS.users).doc(t.userUID))]);
+  if(ts.docs.length>100||ls.docs.length>100)throw new ApiError(409,'Tenancy relationships require review');const links = rows(ls);
+const why = relationshipReason(p, t, links);
+
+if (why) throw new ApiError(409, why);
+
+const connectedOwnerUID = rentConnectedOwner(p, t, links);
+const rentOwnerUID = connectedOwnerUID || p.ownerUID;
+
+if (!valid(rentOwnerUID) || rentOwnerUID === user.uid) {
+  throw new AccessError(403, 'Confirmed tenancy required');
+}
+  const [op,tp]=await Promise.all([tx.get(db.collection(COLLECTIONS.users).doc(rentOwnerUID)),tx.get(db.collection(COLLECTIONS.users).doc(t.userUID))]);
   if(!op.exists||op.data()?.isActive===false||!tp.exists||tp.data()?.isActive===false)throw new ApiError(409,'Account requires review');
-  try{const [o,a]=await Promise.all([getFirebaseAdminAuth().getUser(p.ownerUID),getFirebaseAdminAuth().getUser(t.userUID)]);if(o.disabled||a.disabled)throw new ApiError(409,'Account requires review');}catch(e){if((e as {code?:string}).code==='auth/user-not-found')throw new ApiError(409,'Account requires review');throw e;}
+  try{const [o,a]=await Promise.all([getFirebaseAdminAuth().getUser(rentOwnerUID),getFirebaseAdminAuth().getUser(t.userUID)]);if(o.disabled||a.disabled)throw new ApiError(409,'Account requires review');}catch(e){if((e as {code?:string}).code==='auth/user-not-found')throw new ApiError(409,'Account requires review');throw e;}
   const state=monthlyRentState(p,t,month,localRentDate(p),rows(ts).filter(x=>x.isActive===true).length,existing.data());
   if(existing.exists&&state.status==='reported_paid')return;
   if(!state.canReport)throw new ApiError(409,state.reason||'This month cannot be marked paid');
   const snapshot=state as Data,now=new Date();
   if(version(snapshot.terms)!==body.expectedVersion)throw new ApiError(409,'Rent terms or balance changed. Refresh and review the month before confirming.');
-  const event=await stagePropertyActivity(tx,user,p,{id:`reported:${month}:${tenancyId}`,eventType:'tenancy.rent_reported_paid',type:'rent_payment',title:'Rent marked as paid by Tenant',details:`Tenant has marked the rent for ${month} as paid. Property reference: ${id}. This is a Tenant declaration only; payment has not been independently verified.`,status:'reported_paid',tenantScope:'none',notifyOwner:true});
-  tx.create(reportRef,{propertyId:id,tenancyId,tenantUID:user.uid,ownerUID:p.ownerUID,month,status:'reported_paid',amountPaise:snapshot.amountPaise,outstandingPaise:Math.round(Number(snapshot.outstanding)*100),dueDate:snapshot.dueDate,terms:snapshot.terms,reportedAt:now,actorUID:user.uid});event.write();intents=event.ids;
+ const details =
+  `Tenant has marked the rent for ${month} as paid. ` +
+  `Property reference: ${id}. ` +
+  `This is a Tenant declaration only; payment has not been independently verified.`;
+
+const event = await stagePropertyActivity(tx, user, p, {
+  id: `reported:${month}:${tenancyId}`,
+  eventType: 'tenancy.rent_reported_paid',
+  type: 'rent_payment',
+  title: 'Rent marked as paid by Tenant',
+  details,
+  status: 'reported_paid',
+  tenantScope: 'none',
+  notifyOwner: !connectedOwnerUID
+});
+
+const connectedNotice = connectedOwnerUID
+  ? await stageUserEvent(tx, {
+      actorUID: user.uid,
+      propertyActivity: true,
+      eventType: 'tenancy.rent_reported_paid',
+      eventId: `connected-rent:${id}:${tenancyId}:${month}`,
+      recipients: [
+        { uid: connectedOwnerUID, role: 'owner' }
+      ],
+      propertyId: id,
+      recordId: tenancyId,
+      templateId: 'property-activity',
+      subject: 'PropBank — Rent marked as paid',
+      title: 'Rent marked as paid by Tenant',
+      bodyHtml: `<p>Tenant has marked rent for ${month} as paid. This is a Tenant declaration only.</p>`,
+      bodyText: details,
+      action: {
+        label: 'View connections',
+        path: '/manage-property'
+      }
+    })
+  : null;
+
+tx.create(reportRef, {
+  propertyId: id,
+  tenancyId,
+  tenantUID: user.uid,
+  ownerUID: rentOwnerUID,
+  month,
+  status: 'reported_paid',
+  amountPaise: snapshot.amountPaise,
+  outstandingPaise: Math.round(
+    Number(snapshot.outstanding) * 100
+  ),
+  dueDate: snapshot.dueDate,
+  terms: snapshot.terms,
+  reportedAt: now,
+  actorUID: user.uid
+});
+
+event.write();
+connectedNotice?.write();
+
+intents = [
+  ...event.ids,
+  ...(connectedNotice?.id ? [connectedNotice.id] : [])
+];
  });
  dispatchNotificationIntents(intents);return jsonResponse({success:true,status:'reported_paid',month});
 }

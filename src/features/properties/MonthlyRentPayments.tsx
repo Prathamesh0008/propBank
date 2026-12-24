@@ -20,7 +20,34 @@ function RentConfirmation({propertyId,userId,tenancyId,name,period,onClose,onSav
 }
 export function TenantMonthlyRentButton({propertyId,userId}:{propertyId:string;userId:string}){
  const [tenancy,setTenancy]=useState(''),[selected,setSelected]=useState<Period|null>(null),[success,setSuccess]=useState(''),query=useMonthlyRent(propertyId,userId,tenancy,true),data=query.data,current=data?.current;
- return <div className="col-span-full mt-2 w-full min-w-0 space-y-2">{data?.selectTenancy&&<label className="block text-sm">Tenancy<select aria-label="Select tenancy for rent" className="block min-h-11 w-full rounded border bg-white px-2" value={tenancy} onChange={e=>setTenancy(e.target.value)}><option value="">Select tenancy</option>{data.tenancies?.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}<Button className="min-h-11 w-full" disabled={query.isFetching||!current?.canReport||data?.role!=='tenant'} onClick={()=>{setSuccess('');setSelected(current!);}}>{query.isFetching?'Checking rent…':current?.status==='reported_paid'?'Reported Paid':'Mark as Paid'}</Button><p className="text-xs leading-relaxed text-slate-600" role="status">{success||query.error?.message||data?.reason||current?.reason||(data?.selectTenancy?'Select your tenancy.':'')}{!success&&current?.month?` ${formatDisplayMonth(current.month)}`:''}</p><RentConfirmation propertyId={propertyId} userId={userId} tenancyId={data?.tenancyId||''} name={data?.propertyName||'Property'} period={selected} onClose={()=>setSelected(null)} onSaved={()=>{setSelected(null);setSuccess('Reported Paid. Your declaration has been saved.');}}/></div>;
+ return <div className="col-span-full mt-2 w-full min-w-0 space-y-2">{data?.selectTenancy&&<label className="block text-sm">Tenancy<select aria-label="Select tenancy for rent" className="block min-h-11 w-full rounded border bg-white px-2" value={tenancy} onChange={e=>setTenancy(e.target.value)}><option value="">Select tenancy</option>{data.tenancies?.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}<Button
+  className={`min-h-11 w-full ${
+    current?.status === 'reported_paid' ||
+    current?.status === 'settled'
+      ? 'bg-green-600 text-white hover:bg-green-600 disabled:opacity-100'
+      : current?.status === 'overdue' && current?.canReport
+        ? 'bg-red-600 text-white hover:bg-red-700'
+        : ''
+  }`}
+  disabled={
+    query.isFetching ||
+    !current?.canReport ||
+    data?.role !== 'tenant'
+  }
+  onClick={() => {
+    setSuccess('');
+    setSelected(current!);
+  }}
+>
+  {query.isFetching
+    ? 'Checking rent…'
+    : current?.status === 'reported_paid' ||
+        current?.status === 'settled'
+      ? 'Paid'
+      : current?.status === 'overdue' && current?.canReport
+        ? 'Overdue'
+        : 'Mark as Paid'}
+</Button><p className="text-xs leading-relaxed text-slate-600" role="status">{success||query.error?.message||data?.reason||current?.reason||(data?.selectTenancy?'Select your tenancy.':'')}{!success&&current?.month?` ${formatDisplayMonth(current.month)}`:''}</p><RentConfirmation propertyId={propertyId} userId={userId} tenancyId={data?.tenancyId||''} name={data?.propertyName||'Property'} period={selected} onClose={()=>setSelected(null)} onSaved={()=>{setSelected(null);setSuccess('Reported Paid. Your declaration has been saved.');}}/></div>;
 }
 export function PaymentHistoryModal({propertyId,userId,initialTenancy='',onClose}:{propertyId:string;userId:string;initialTenancy?:string;onClose:()=>void}){
  const [tenancy,setTenancy]=useState(initialTenancy),[before,setBefore]=useState(''),[pages,setPages]=useState<string[]>([]),[selectedMonth,setSelectedMonth]=useState(''),[confirm,setConfirm]=useState<Period|null>(null),[success,setSuccess]=useState(''),query=useMonthlyRent(propertyId,userId,tenancy,false,before),data=query.data;

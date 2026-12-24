@@ -10,7 +10,10 @@ import {formatDisplayDate,formatDisplayMonth} from '@/lib/date-format';
 import {propertyEmailContext,emailMoney} from '@/lib/email-design';
 import {brandedEmail,writeEmailOutbox,rentReminderEmailAllowed,type TransactionalEmailEvent} from './transactional-email';
 import {requireCron,runVisitReminders} from './reminders';
-import {accepted} from './rent-payment-relationships';
+import {
+  accepted,
+  rentConnectedOwner
+} from './rent-payment-relationships';
 import {rentReportCollection} from './monthly-rent-reports';
 import {reportSuppressesRentReminder} from '@/lib/monthly-rent-report';
 type Data=Record<string,any>;
@@ -47,7 +50,30 @@ export async function stageCanonicalTenancy(id:string,now=new Date()){
   const participant=await reminderParticipant(tenantUID,tx);
   // Rent reminders use the same explicit canonical/embedded/link evidence as Payments.
   const links=events.some(event=>event.kind==='rent')&&participant?await tx.get(db.collection('relationship_links').where('propertyId','==',property.id).limit(101)):null;
-  const rentTenantAccepted=!!participant&&!!links&&links.docs.length<=100&&accepted(property,tenant,links.docs.map(doc=>({...doc.data(),id:doc.id})));
+  const relationshipRows = links
+  ? links.docs.map(doc => ({
+      ...doc.data(),
+      id: doc.id
+    }))
+  : [];
+
+const connectedOwnerUID =
+  links && links.docs.length <= 100
+    ? rentConnectedOwner(property, tenant, relationshipRows)
+    : '';
+
+const connectedOwner = connectedOwnerUID
+  ? await reminderParticipant(connectedOwnerUID, tx)
+  : null;
+
+const rentTenantAccepted =
+  !!participant &&
+  !!links &&
+  links.docs.length <= 100 &&
+  (
+    accepted(property, tenant, relationshipRows) ||
+    !!connectedOwner
+  );
   const writes:Array<()=>void>=[];let staged=0;
   for(const event of events){
    const recipients=[...(owner?[{...owner,role:'owner'}]:[]),...(participant&&participant.uid!==property.ownerUID&&(event.kind!=='rent'||rentTenantAccepted)?[{...participant,role:'tenant'}]:[])];
@@ -82,7 +108,55 @@ export async function refreshCanonicalReminder(value:Data,now=new Date()):Promis
  if(!event)return null;
  if(event.kind==='rent'){const report=await rentReportCollection(tenant.id).doc(event.period).get();if(reportSuppressesRentReminder(property,tenant,event.period,localRentDate(property,now),memberships.docs.length,report.data()))return null;}
  if(value.recipientRole==='tenant'&&(tenant.linkConfirmationRequired===true||tenant.userUID!==value.recipientUID||event.kind==='rent'&&property.ownerUID===value.recipientUID)||value.recipientRole==='owner'&&property.ownerUID!==value.recipientUID)return null;
- if(value.recipientRole==='tenant'&&event.kind==='rent'){const links=await db.collection('relationship_links').where('propertyId','==',property.id).limit(101).get();if(links.docs.length>100||!accepted(property,tenant,links.docs.map(doc=>({...doc.data(),id:doc.id}))))return null;}
+ if (
+  value.recipientRole === 'tenant' &&
+  event.kind === 'rent'
+) {
+  const links = await db
+    .collection('relationship_links')
+    .where('propertyId', '==', property.id)
+    .limit(101)
+    .get();
+
+  if (links.docs.length > 100) return null;
+
+  const relationshipRows = links.docs.map(doc => ({
+    ...doc.data(),
+    id: doc.id
+  }));
+
+  if (!accepted(property, tenant, relationshipRows)) {
+    const uid = rentConnectedOwner(
+      property,
+      tenant,
+      relationshipRows
+    );
+
+    if (!uid) return null;
+
+    const profile = await db
+      .collection(COLLECTIONS.users)
+      .doc(uid)
+      .get();
+
+    if (
+      !profile.exists ||
+      profile.data()?.isActive === false
+    ) return null;
+
+    try {
+      const account = await getFirebaseAdminAuth().getUser(uid);
+      if (account.disabled) return null;
+    } catch (error) {
+      if (
+        (error as {code?: string}).code ===
+        'auth/user-not-found'
+      ) return null;
+
+      throw error;
+    }
+  }
+}
  if(value.recipientRole==='admin'&&(event.kind!=='rent'||event.offset!==-7))return null;
  let address='';
  if(value.recipientRole==='admin')address=(process.env.ADMIN_EMAIL||'').trim().toLowerCase();

@@ -366,6 +366,7 @@ export async function actOnRelationshipLink(request: Request) {
     if (ownerAction ? !asOwner : action === 'reject' ? !asOwner && !asCandidate : !asCandidate) throw new AccessError(403, 'Relationship request unavailable');
     const state = currentConnectionState(claim);
     if (state === 'linked') {
+      if (action === 'accept_owner_connection' && claim.relationship === 'owner' && claim.confirmedByUID === user.uid && claim.candidateUID === user.uid && matches(claim, identity)) {outcome = 'linked'; return;}
       if (action === 'confirm_tenancy' || action === 'approve_tenancy') {outcome = 'linked'; return;}
       throw new ApiError(409, 'This connection is already linked');
     }
@@ -382,18 +383,25 @@ export async function actOnRelationshipLink(request: Request) {
     }
     if(claim.adminIntake===true){if(action==='accept_admin_invitation'&&(!Number.isInteger(body.expectedTenancyRevision)||!Number.isInteger(body.expectedRentTermsVersion)||body.expectedTenancyRevision!==Number(property.tenancyRevision||0)||body.expectedRentTermsVersion!==Number(property.rentTermsVersion||0)))throw new ApiError(409,'Property rental terms changed; refresh and review before accepting');if(claim.confirmedByUID&&action==='accept_admin_invitation'){outcome=state;return;}const result=await applyAdminIntakeDecision(tx,user,ref,claim,property,action);outcome=result.status;invitationEvents.push(...result.events);intentIds.push(...result.intentIds);return;}
     if(action==='accept_owner_connection'){
-      if(claim.relationship!=='owner'||!['verification_required','pending_owner_acceptance','pending_owner_authorization'].includes(state)||!identity.email||!canPreviewCandidate(claim,property)||!relationshipPropertyIdentified(property)||property.ownerUID||property.ownershipVerification!=='pending'||claim.candidateUID!==user.uid||property.submittedByUID===user.uid)throw new ApiError(409,'Owner connection changed; refresh and review it again');
+      if(claim.relationship!=='owner'||!['verification_required','pending_owner_acceptance','pending_owner_authorization'].includes(state)||!identity.email||!canPreviewCandidate(claim,property)||!relationshipPropertyIdentified(property)||property.ownerUID||property.connectedOwnerUID&&property.connectedOwnerUID!==user.uid||property.ownershipVerification!=='pending'||claim.candidateUID!==user.uid||property.submittedByUID===user.uid)throw new ApiError(409,'Owner connection changed; refresh and review it again');
       const account=await getFirebaseAdminAuth().getUser(user.uid);
       if(!connectionAccountMatches(claim,account))throw new ApiError(409,'Owner identity changed; sign in and verify again');
       const canonical=await tx.get(getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',s(claim.propertyId)).limit(51));
       const active=canonical.docs.filter(doc=>doc.data().isActive===true),embedded=entries(property.tenants).filter(row=>row.isActive===true);
-      if(canonical.docs.length>50||active.length!==1||embedded.length!==1||active[0].id!==embedded[0].id||active[0].data().userUID!==claim.createdByUID||active[0].data().ownerUID&&active[0].data().ownerUID!==user.uid)throw new ApiError(409,'Tenancy relationship requires review');
+      if(canonical.docs.length>50||active.length!==1||embedded.length!==1||active[0].id!==embedded[0].id||active[0].data().userUID!==claim.createdByUID||active[0].data().ownerUID&&active[0].data().ownerUID!==user.uid||active[0].data().connectedOwnerUID&&active[0].data().connectedOwnerUID!==user.uid)throw new ApiError(409,'Tenancy relationship requires review');
       const now=new Date();
-      // Acceptance records consent only. ownerUID is the privileged ownership
-      // association and is assigned only after Admin reviews documentary evidence.
-      tx.update(propertyRef,{relationshipHistory:[...entries(property.relationshipHistory),{action:'owner_connection_accepted',actorUID:user.uid,at:now}],updatedAt:now});
-      tx.update(ref,{status:'pending_admin_verification',version,candidateUID:user.uid,confirmedByUID:user.uid,confirmedAt:now,updatedAt:now});
-      outcome='pending_admin_verification';return;
+      // This relationship is connected immediately. ownerUID remains the
+      // privileged documentary-verified association and is not assigned here.
+      const notice=await stageUserEvent(tx,{actorUID:user.uid,eventType:'relationship.owner_connected',eventId:s(claim.id),recipients:[{uid:s(claim.createdByUID),role:'tenant'}],propertyId:s(claim.propertyId),recordId:s(active[0].id),templateId:'owner-connected',subject:'Owner accepted your property connection',title:'Owner connection accepted',bodyHtml:`<p>The Owner accepted the connection for <strong>${escapeHtml(s(property.title))}</strong>.</p>`,bodyText:`The Owner accepted the connection for ${s(property.title)}.`,action:{label:'View property',path:`/property/${s(claim.propertyId)}`}});
+      intentIds.push(notice.id);
+      tx.update(propertyRef,{connectedOwnerUID:user.uid,connectedOwnerAt:now,tenants:entries(property.tenants).map(row=>
+ row.id===active[0].id && row.isActive===true
+  ? {...row,connectedOwnerUID:user.uid}
+  : row
+),relationshipHistory:[...entries(property.relationshipHistory),{action:'owner_connection_accepted',actorUID:user.uid,at:now}],updatedAt:now});
+      tx.update(active[0].ref,{connectedOwnerUID:user.uid,updatedAt:now});
+      tx.update(ref,{status:'linked',version,candidateUID:user.uid,confirmedByUID:user.uid,confirmedAt:now,linkedAt:now,updatedAt:now});
+      notice.write();outcome='linked';return;
     }
     if (action === 'reject') {tx.update(ref, {status: 'rejected', version, rejectedByUID: user.uid, rejectedAt: new Date(), updatedAt: new Date()}); return;}
     const tenantRef = claim.tenantId ? getDatabase().collection(COLLECTIONS.tenants).doc(s(claim.tenantId)) : null;

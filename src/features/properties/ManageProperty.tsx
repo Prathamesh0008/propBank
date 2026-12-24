@@ -114,7 +114,8 @@ interface Property {
   moderationReason?: string;
   createdAs?:string;
   ownershipVerification?:string;
-  ownershipVerificationReason?:string;
+ownershipVerificationReason?:string;
+ownerConnectionStatus?:'connected';
   id: string;
   title: string;
   description: string;
@@ -975,7 +976,19 @@ const ManageProperty = () => {
                                             </Badge>
                                           </div>
                                           {property.moderationStatus&&<Badge variant="outline">Listing: {property.moderationStatus.replaceAll('_',' ')}</Badge>}
-                                          {property.createdAs==='tenant'&&<OwnerVerificationStatus status={property.ownershipVerification} reason={property.ownershipVerificationReason}/>}
+                                          {property.createdAs === 'tenant' && (
+  property.ownerConnectionStatus === 'connected' ||
+  property.ownershipVerification === 'verified' ? (
+    <div className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm font-medium text-green-700">
+      Owner Connected
+    </div>
+  ) : (
+    <OwnerVerificationStatus
+      status={property.ownershipVerification}
+      reason={property.ownershipVerificationReason}
+    />
+  )
+)}
                                           {/* Show owner info */}
                                           {property.ownerName && (
                                             <p className="text-sm text-gray-600 mt-1">

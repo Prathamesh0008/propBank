@@ -38,3 +38,171 @@ test('source UI has one card action, accessible history/confirmation and no appr
 test('a committed declaration between email checks cancels the final provider handoff',async()=>{const resolution=isolated().load('@/lib/rent-resolution'),today=new Date(),local=resolution.localRentDate({},today),a=setup(local),p=a.state.properties.P,t=a.state.tenants.T;p.paymentDueDate=t.paymentDueDate=String(Number(local.slice(8)));const service=a.load('@/lib/server/services/canonical-reminders');await service.stageCanonicalTenancy('T',today);const queued=Object.values(a.state.email_deliveries).find(e=>e.canonicalReminder),original=service.refreshCanonicalReminder;let checks=0;service.refreshCanonicalReminder=async(...args)=>{if(++checks===2)assert.equal((await write(a,'tenant',local.slice(0,7))).status,200);return original(...args);};await a.load('@/lib/server/services/transactional-email').recoverNotification(queued.id);assert.equal(checks,2);assert.equal(a.state.email_deliveries[queued.id].status,'cancelled');assert.equal(reports(a).length,1);assert.equal(a.emails.length,0);});
 test('future bills outside the regular reminder window cannot be reported through the API',async()=>{const a=setup();assert.equal((await write(a,'tenant','2027-02')).status,409);assert.equal(reports(a).length,0);});
 test('unsent legacy approval-request intents retire without notifying or altering claims',async()=>{const a=setup(),now=new Date();a.state.email_deliveries={retired:{id:'retired',kind:'notification_intent',sourceEventType:'tenancy.rent_payment_requested',status:'pending',retryCount:0,createdAt:now,recoveryAt:now,event:{eventType:'tenancy.rent_payment_requested',eventId:'old',recipients:[{uid:'owner',role:'owner'}],propertyId:'P'}}};const before=JSON.stringify(a.state.properties.P);await a.load('@/lib/server/services/transactional-email').recoverNotification('retired');assert.equal(a.state.email_deliveries.retired.status,'cancelled');assert.equal(a.emails.length,0);assert.equal(Object.keys(a.state.admin_notifications||{}).length,0);assert.equal(JSON.stringify(a.state.properties.P),before);});
+
+function connectedRentSetup(day = '2026-12-20') {
+  const a = setup(day);
+  const p = a.state.properties.P;
+  const t = a.state.tenants.T;
+
+  Object.assign(t, {
+    ownerUID: '',
+    connectedOwnerUID: 'owner'
+  });
+
+  Object.assign(p, {
+    ownerUID: '',
+    createdAs: 'tenant',
+    submittedByUID: 'tenant',
+    connectedOwnerUID: 'owner',
+    ownershipVerification: 'pending',
+    tenants: [{ ...t }]
+  });
+
+  a.state.relationship_links = {
+    O: {
+      propertyId: 'P',
+      relationship: 'owner',
+      status: 'linked',
+      createdByUID: 'tenant',
+      candidateUID: 'owner',
+      confirmedByUID: 'owner'
+    }
+  };
+
+  return a;
+}
+
+test('connected owner enables rent reporting exactly seven days before due date', async () => {
+  for (const [day, allowed] of [
+    ['2026-12-12', false],
+    ['2026-12-13', true],
+    ['2026-12-21', true]
+  ]) {
+    const a = connectedRentSetup(day);
+    const { data } = await read(a, 'tenant', '&availability=1');
+
+    assert.equal(data.current.canReport, allowed);
+
+    if (day === '2026-12-21') {
+      assert.equal(data.current.status, 'overdue');
+    }
+  }
+});
+
+test('connected owner rent declaration persists without granting ownership', async () => {
+  const a = connectedRentSetup();
+  const before = JSON.stringify(a.state.properties.P);
+
+  const result = await write(a);
+  assert.equal(result.status, 200, await result.clone().text());
+
+  assert.equal(reports(a).length, 1);
+  assert.equal(reports(a)[0].ownerUID, 'owner');
+  assert.equal(reports(a)[0].status, 'reported_paid');
+
+  assert.equal(a.state.properties.P.ownerUID, '');
+  assert.equal(JSON.stringify(a.state.properties.P), before);
+
+  const { data } = await read(a);
+  assert.equal(data.current.status, 'reported_paid');
+  assert.equal(data.current.canReport, false);
+
+  assert.equal((await write(a)).status, 200);
+  assert.equal(reports(a).length, 1);
+});
+
+test('revoked or conflicting owner connections block rent reporting', async () => {
+  for (const mode of ['revoked', 'conflicting']) {
+    const a = connectedRentSetup();
+
+    if (mode === 'revoked') {
+      a.state.relationship_links.O.status = 'revoked';
+    } else {
+      a.state.relationship_links.X = {
+        ...a.state.relationship_links.O,
+        candidateUID: 'other-owner',
+        confirmedByUID: 'other-owner'
+      };
+    }
+
+    const { data } = await read(a);
+    assert.equal(data.current.canReport, false);
+    assert.equal((await write(a)).status, 409);
+    assert.equal(reports(a).length, 0);
+  }
+});
+
+test('connected owner receives payment confirmation without duplicate notifications', async () => {
+  const a = connectedRentSetup();
+
+  const result = await write(a);
+
+  assert.equal(
+    result.status,
+    200,
+    await result.clone().text()
+  );
+
+  const ownerIntents = () =>
+    Object.values(a.state.email_deliveries || {})
+      .filter(e =>
+        e.kind === 'notification_intent' &&
+        e.sourceEventType === 'tenancy.rent_reported_paid' &&
+        e.event?.recipients?.some(
+          r => r.uid === 'owner' && r.role === 'owner'
+        )
+      );
+
+  assert.equal(ownerIntents().length, 1);
+
+  assert.equal((await write(a)).status, 200);
+
+  assert.equal(ownerIntents().length, 1);
+  assert.equal(reports(a).length, 1);
+});
+
+test('connected tenant receives rent reminder and paid declaration suppresses further reminders', async () => {
+  const a = connectedRentSetup('2026-12-13');
+
+  const worker = a.load(
+    '@/lib/server/services/canonical-reminders'
+  );
+
+  await worker.stageCanonicalTenancy(
+    'T',
+    at('2026-12-13')
+  );
+
+  const reminders = () =>
+    Object.values(a.state.email_deliveries || {})
+      .filter(e => e.canonicalReminder);
+
+  assert.ok(
+    reminders().some(
+      e => e.recipientUID === 'tenant'
+    )
+  );
+
+  assert.ok(
+    !reminders().some(
+      e => e.recipientUID === 'owner'
+    )
+  );
+
+  const result = await write(a);
+
+  assert.equal(
+    result.status,
+    200,
+    await result.clone().text()
+  );
+
+  const count = reminders().length;
+
+  await worker.stageCanonicalTenancy(
+    'T',
+    at('2026-12-19')
+  );
+
+  assert.equal(reminders().length, count);
+});

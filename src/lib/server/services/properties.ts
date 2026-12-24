@@ -36,7 +36,8 @@ import {prepareMediaBindings,restoreFileReferences} from './media';
 import {readObject} from './domain-contracts';
 import { propertyNotificationEvents, bestEffort, propertyCreatedEffects, propertyUpdatedEffects } from './property-effects';
 import {propertyChangeSummary,propertyChangesText} from './property-change-summary';
-import { prepareLink, stageLinks, validContact, throttleRelationshipAction } from './relationship-links';
+import { prepareLink, stageLinks, validContact, throttleRelationshipAction, connectionAccountMatches, LINK_COLLECTION } from './relationship-links';
+import {currentConnectionState} from '@/lib/relationship-link-state';
 import {adminOwnerContact,type AdminOwnerContact} from '@/lib/admin-property-intake';
 import {activeFurnishedItems,supportsFurnishedChecklist} from '@/lib/property-furnishing';
 
@@ -98,7 +99,40 @@ export async function listProperties(request:Request) {
     requireSelfOrAdmin(user,ownerUID);
     const target={...user,uid:ownerUID,role:user.uid===ownerUID?user.role:'individual' as const,token:user.uid===ownerUID?user.token:{...user.token,email:'',email_verified:false}};
     const page=await memberPropertyPage(target,params.get('cursor')||'');
-    const rows=page.properties.map(p=>propertyResponse({...propertyReadValues(p),...model('Property',propertyReadValues(p)),...(p.ownerUID===ownerUID?Object.fromEntries(ownerReviewFields.filter(key=>key in p).map(key=>[key,p[key]])):{}),id:p.id,status:p.status||(p.isActive?'active':'inactive')},'normal',p.ownerUID===ownerUID?'owner':user.role==='agent'&&p.submittedByUID===ownerUID?'agent':'tenant'));
+const rows = await Promise.all(
+  page.properties.map(async p => {
+    const role =
+      p.ownerUID === ownerUID
+        ? 'owner'
+        : user.role === 'agent' && p.submittedByUID === ownerUID
+          ? 'agent'
+          : 'tenant';
+
+    const response = propertyResponse(
+      {
+        ...propertyReadValues(p),
+        ...model('Property', propertyReadValues(p)),
+        ...(p.ownerUID === ownerUID
+          ? Object.fromEntries(
+              ownerReviewFields
+                .filter(key => key in p)
+                .map(key => [key, p[key]])
+            )
+          : {}),
+        id: p.id,
+        status: p.status || (p.isActive ? 'active' : 'inactive')
+      },
+      'normal',
+      role
+    );
+
+    if (role === 'tenant' && isPropertyTenant(target, p)) {
+      Object.assign(response, await connectedOwnerDetails(p));
+    }
+
+    return response;
+  })
+);
     return listResponse(rows,{ownerUID,nextCursor:page.nextCursor,coverageComplete:page.coverageComplete,legacyCompatibilityScan:true});
   }
   if(params.get('admin')==='true') {
@@ -164,7 +198,77 @@ export async function listTenantProperties(request:Request) {
   if (effectiveEmail && user.role!=='admin' && (user.token.email_verified!==true || user.token.email?.toLowerCase()!==effectiveEmail.toLowerCase())) throw new AccessError(403,'Access denied');
   const target={...user,uid:uid||(user.role==='admin'?'':user.uid),token:{...user.token,email:effectiveEmail,email_verified:!!effectiveEmail}};
   const page=await memberPropertyPage(target,params.get('cursor')||'',false);
-  return listResponse(page.properties.map(p=>propertyResponse({...propertyReadValues(p),...model('Property',propertyReadValues(p)),id:p.id,status:p.status||(p.isActive?'active':'inactive')},'normal','tenant')),{nextCursor:page.nextCursor,coverageComplete:page.coverageComplete,legacyCompatibilityScan:true});
+  const rows=await Promise.all(page.properties.map(async p=>{
+    const response=propertyResponse({...propertyReadValues(p),...model('Property',propertyReadValues(p)),id:p.id,status:p.status||(p.isActive?'active':'inactive')},'normal','tenant');
+    Object.assign(response,await connectedOwnerDetails(p));return response;
+  }));
+  return listResponse(rows,{nextCursor:page.nextCursor,coverageComplete:page.coverageComplete,legacyCompatibilityScan:true});
+}
+/** Tenant-only projection. An accepted connection is distinct from privileged ownerUID. */
+async function connectedOwnerDetails(
+  property: RecordData
+): Promise<RecordData> {
+  if (
+    property.createdAs !== 'tenant' ||
+    property.ownerUID ||
+    !property.id
+  ) return {};
+
+  const rows = await getDatabase()
+    .collection(LINK_COLLECTION)
+    .where('propertyId', '==', s(property.id))
+    .where('relationship', '==', 'owner')
+    .limit(51)
+    .get();
+
+  if (rows.docs.length > 50) return {};
+
+  const accepted = rows.docs
+    .map(doc => doc.data())
+    .filter(claim =>
+      claim.createdByUID === property.submittedByUID &&
+      claim.candidateUID &&
+      claim.candidateUID === claim.confirmedByUID &&
+      ['linked', 'pending_admin_verification']
+        .includes(currentConnectionState(claim)) &&
+      (
+        !property.connectedOwnerUID ||
+        claim.candidateUID === property.connectedOwnerUID
+      )
+    );
+
+  if (accepted.length !== 1) return {};
+
+  const claim = accepted[0];
+  const uid = s(claim.candidateUID);
+
+  const profile = await getDatabase()
+    .collection(COLLECTIONS.users)
+    .doc(uid)
+    .get();
+
+  if (
+    !profile.exists ||
+    profile.data()?.isActive === false
+  ) return {};
+
+  try {
+    const account = await getFirebaseAdminAuth().getUser(uid);
+
+    if (!connectionAccountMatches(claim, account)) {
+      return {};
+    }
+
+    return {
+      ownerName:
+        s(profile.data()?.name) ||
+        s(account.displayName),
+      ownerEmail: s(account.email),
+      ownerConnectionStatus: 'connected'
+    };
+  } catch {
+    return {};
+  }
 }
 export async function readProperty(request:Request,id:string) {
   const property=await getProperty(id);
@@ -175,7 +279,7 @@ export async function readProperty(request:Request,id:string) {
     const relationships={ownerUID:s(property.ownerUID),tenants:(tenants.length?tenants:[{email:s(property.tenantEmail),isActive:property.rentalStatus==='rented'}]) as Parameters<typeof isPropertyTenant>[1]['tenants']};
     const role=user.role==='admin'?'admin':user.uid===authorizedOwnerUID(property)?'owner':user.role==='agent'&&user.uid===property.submittedByUID?'agent':isPropertyTenant(user,relationships)?'tenant':'';
     if(property.listingType==='manage'&&!['owner','admin'].includes(role))throw new AccessError(403,'Owner access required');
-    if(role){const response=propertyResponse(property,'normal',role);if(['owner','admin'].includes(role)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();response.hasActiveTenancy=records.docs.length>50||propertyHasActiveTenancy(property,records.docs.map(d=>d.data()));const invitations=await getDatabase().collection('relationship_links').where('propertyId','==',id).limit(101).get();response.tenantIntakeBlocked=tenantIntakeBlocked(property,records.docs.map(d=>d.data()),invitations.docs.map(d=>d.data()));}return jsonResponse({success:true,property:response});}
+    if(role){const response=propertyResponse(property,'normal',role);if(role==='tenant')Object.assign(response,await connectedOwnerDetails(property));if(['owner','admin'].includes(role)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();response.hasActiveTenancy=records.docs.length>50||propertyHasActiveTenancy(property,records.docs.map(d=>d.data()));const invitations=await getDatabase().collection('relationship_links').where('propertyId','==',id).limit(101).get();response.tenantIntakeBlocked=tenantIntakeBlocked(property,records.docs.map(d=>d.data()),invitations.docs.map(d=>d.data()));}return jsonResponse({success:true,property:response});}
   }
   if(!available(property,property))return propertyError('Property not found',404);
   return jsonResponse({success:true,property:publicPropertyResponse(property)});

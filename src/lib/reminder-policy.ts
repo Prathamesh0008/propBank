@@ -18,7 +18,27 @@ export function rentBalance(property:ReminderRecord,tenant:ReminderRecord,period
 }
 export type CanonicalReminder={kind:'rent'|'expiry';period:string;dueDate:string;offset:number;scheduledFor:string;amount:string;outstanding:string;status:string;agreementVersion:string};
 export function canonicalReminderPlan(property:ReminderRecord,tenant:ReminderRecord,activeCount:number,now=new Date()):CanonicalReminder[]{
- if(!property.ownerUID||property.isActive!==true||property.status==='inactive'||tenant.isActive!==true||tenant.propertyId!==property.id||tenant.ownerUID!==property.ownerUID||['terminated','expired','cancelled'].includes(tenant.agreementStatus||property.agreementStatus))return [];
+const verifiedOwner =
+  !!property.ownerUID &&
+  tenant.ownerUID === property.ownerUID;
+
+const connectedOwner =
+  property.createdAs === 'tenant' &&
+  !property.ownerUID &&
+  !!property.connectedOwnerUID &&
+  tenant.connectedOwnerUID === property.connectedOwnerUID &&
+  tenant.userUID === property.submittedByUID &&
+  tenant.userUID !== property.connectedOwnerUID;
+
+if (
+  (!verifiedOwner && !connectedOwner) ||
+  property.isActive !== true ||
+  property.status === 'inactive' ||
+  tenant.isActive !== true ||
+  tenant.propertyId !== property.id ||
+  ['terminated', 'expired', 'cancelled', 'revoked']
+    .includes(tenant.agreementStatus || property.agreementStatus)
+) return [];
  const today=localRentDate(property,now),result:CanonicalReminder[]=[];
  const version=String(tenant.agreementVersion||property.agreementVersion||property.tenancyRevision||tenant.leaseEndDate||property.agreementEndDate||'');
  const latest=(due:string,offsets:number[])=>offsets.map(offset=>({offset,scheduledFor:shiftDay(due,-offset)})).filter(x=>x.scheduledFor<=today&&daysBetween(x.scheduledFor,today)<=CATCH_UP_DAYS).sort((a,b)=>b.scheduledFor.localeCompare(a.scheduledFor))[0];
@@ -33,6 +53,6 @@ export function canonicalReminderPlan(property:ReminderRecord,tenant:ReminderRec
   result.push({kind:'rent',period,dueDate:balance.dueDate,...point,amount:balance.amount!,outstanding:balance.outstanding,status:balance.status,agreementVersion:version});
  }
  const expiry=rentDate(tenant.leaseEndDate||property.agreementEndDate);
- if(expiry&&expiry>=today){const point=latest(expiry,[30,15,7]);if(point)result.push({kind:'expiry',period:expiry.slice(0,7),dueDate:expiry,...point,amount:'',outstanding:'',status:'active',agreementVersion:version});}
+ if(verifiedOwner&&expiry&&expiry>=today){const point=latest(expiry,[30,15,7]);if(point)result.push({kind:'expiry',period:expiry.slice(0,7),dueDate:expiry,...point,amount:'',outstanding:'',status:'active',agreementVersion:version});}
  return result;
 }

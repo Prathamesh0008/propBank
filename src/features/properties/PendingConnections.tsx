@@ -61,11 +61,12 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
     newlyLinked.forEach(item => observedLinked.current.add(item.id));
     void Promise.all(['userProperties', 'productHub', 'property'].map(key => cache.invalidateQueries({queryKey: [key]})));
   }, [data, cache]);
-  const pending = (data?.connections || []).filter(item => connectionPending(item.status));
+  const pending = (data?.connections || []).filter(item => connectionPending(item.status) && !(item.relationship==='owner'&&item.viewer==='candidate'&&item.accepted&&item.status==='pending_admin_verification'));
+  const connected = (data?.connections || []).filter(item => !item.adminIntake&&item.relationship==='owner'&&item.viewer==='candidate'&&item.accepted&&['linked','pending_admin_verification'].includes(item.status));
   const history = (data?.connections || []).filter(item => ['rejected', 'expired'].includes(item.status));
   const disabled = busy || query.isFetching || query.isError;
 
-  if (data?.emailVerified && !query.isError && !pending.length && !history.length && !targetNotice && (!propertyId||!data.truncated)) return null;
+  if (data?.emailVerified && !query.isError && !pending.length && !connected.length && !history.length && !targetNotice && (!propertyId||!data.truncated)) return null;
 
   async function refresh() {
     try{await discover();}catch(error){setFailure(error instanceof Error?error.message:'Pending connections could not be refreshed.');return;}
@@ -78,7 +79,7 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
     setBusy(true); setFailure(''); setFeedback('');
     try {
       const result = await connectionRequest(action, connection);
-      setFeedback(action==='accept_admin_invitation'?(result.status==='linked'?'Relationship accepted. Your authorized property is available.':'Acceptance recorded. Waiting for owner acceptance.'):action === 'accept_owner_connection' ? 'Connection accepted. Ownership access begins after Admin reviews documentary evidence.' : action === 'reject' ? 'Connection rejected.' : action === 'request_owner_verification' ? 'Ownership verification requested. An administrator must review the evidence.' : action === 'authorize_tenancy_invitation' ? 'Owner authorization recorded. The invitation is queued once delivery checks pass; the tenant must still accept.' : result.status === 'linked' ? 'Your tenancy has been connected successfully.' : 'Your acceptance has been recorded. Waiting for the property owner\u2019s approval.');
+      setFeedback(action==='accept_admin_invitation'?(result.status==='linked'?'Relationship accepted. Your authorized property is available.':'Acceptance recorded. Waiting for owner acceptance.'):action === 'accept_owner_connection' ? 'Owner connection accepted. Documentary ownership review remains separate.' : action === 'reject' ? 'Connection rejected.' : action === 'request_owner_verification' ? 'Ownership verification requested. An administrator must review the evidence.' : action === 'authorize_tenancy_invitation' ? 'Owner authorization recorded. The invitation is queued once delivery checks pass; the tenant must still accept.' : result.status === 'linked' ? 'Your tenancy has been connected successfully.' : 'Your acceptance has been recorded. Waiting for the property owner\u2019s approval.');
       await Promise.all(['relationshipLinks', 'userProperties', 'productHub', 'allProperties', 'property'].map(key => cache.invalidateQueries({queryKey: [key]})));
     } catch (error) {
       setFailure(error instanceof Error ? error.message : 'The connection could not be updated.');
@@ -99,6 +100,7 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
     </div>}
     {data?.emailVerified && !query.isError && !pending.length && !!history.length && <p className={styles.connectionEmpty}><CheckCircle2 size={20} strokeWidth={1.5} aria-hidden="true"/> No pending connections</p>}
     {data?.truncated && <p className={styles.connectionHint}>Showing a limited set. Review these requests, then refresh for more.</p>}
+    {connected.map(item=><p key={item.id} className={styles.connectionFeedback} role="status">{item.propertyLabel||'Owner connection'}: Connected. Documentary ownership review is separate.</p>)}
     <div className={styles.connectionList}>
       {pending.map(item => {
         const detailsOpen=expanded[item.id]===true;

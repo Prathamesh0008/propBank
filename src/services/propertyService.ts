@@ -13,6 +13,7 @@ interface Property {
   createdAs?:'owner'|'tenant';
   submittedByUID?:string;
   ownershipVerification?:string;
+ownerConnectionStatus?:'connected';
   ownershipVerificationVersion?:number;
   ownershipVerificationReason?:string;
   ownershipVerificationHistory?:Array<{action:string;actorUID:string;at:string;reason:string}>;
