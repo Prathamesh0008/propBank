@@ -82,7 +82,48 @@ export async function createTenants(request:Request) {
     }
     if(previous.length+added.length>50)throw new AccessError(403,'Property tenant relationship limit reached');
     const lifecycle=await stageAdminLifecycle(tx,propertyLifecycleEvents(s(req.propertyId),fresh.data()!,{...fresh.data(),tenants:[...previous,...added]},user.uid,`assign:${added.map(t=>t.id).join(',')}`));
-    const writeLinks=await stageLinks(tx,candidates,intents);invitationEvents=[...writeLinks.events,...lifecycle.events];
+const detailedIntents = intents.map(intent => {
+  const claim = candidates.find(
+    item => item.id === intent.claimId
+  );
+
+  const tenant = added.find(
+    item => item.id === claim?.tenantId
+  );
+
+  return {
+    ...intent,
+    property: {
+      ...fresh.data(),
+      id: s(req.propertyId)
+    },
+    ...(tenant
+      ? {
+          tenant: {
+            id: tenant.id,
+            propertyId: s(req.propertyId),
+            ownerUID: fresh.data()?.ownerUID,
+            monthlyRent: tenant.monthlyRent,
+            securityDeposit: tenant.securityDeposit,
+            leaseStartDate: tenant.leaseStartDate,
+            leaseEndDate: tenant.leaseEndDate,
+            paymentDueDate: tenant.paymentDueDate
+          }
+        }
+      : {})
+  };
+});
+
+const writeLinks = await stageLinks(
+  tx,
+  candidates,
+  detailedIntents
+);
+
+invitationEvents = [
+  ...writeLinks.events,
+  ...lifecycle.events
+];
     const intent=await stageUserEvent(tx,{actorUID:user.uid,emailContext:propertyEmailContext({...fresh.data(),id:s(req.propertyId)},[],{nextStep:'Review the tenant information in PropBank. Any required identity confirmation must be completed before access is granted.'}),eventType:'tenancy.tenant_assigned',eventId:`${s(req.propertyId)}:${added.map(t=>s(t.id)).join(',')}:assigned`,recipients:[{uid:s(property.ownerUID),role:'owner',name:s(property.ownerName)},...added.filter(t=>t.userUID).map(t=>({uid:s(t.userUID),role:'tenant',name:[s(t.firstName),s(t.lastName)].filter(Boolean).join(' ')}))],propertyId:s(req.propertyId),recordId:s(req.propertyId),templateId:'tenant-assigned',subject:'Tenant assignment confirmed',title:'Tenant relationship updated',bodyHtml:`<p>A tenant was assigned to <strong>${escapeHtml(s(property.title))}</strong>.</p>`,bodyText:`A tenant was assigned to ${s(property.title)}.`,action:{label:'View rental details',path:`/manage-property/${s(req.propertyId)}`}});intentIds.push(intent.id);
     intent.write();writeLinks();lifecycle.write();
     for(const tenant of added)tx.create(collection().doc(s(tenant.id)),{...storeModel('Tenant',{...tenant,propertyId:req.propertyId,ownerUID:req.ownerUID}),...(tenant.nextAgreementDraft?{nextAgreementDraft:tenant.nextAgreementDraft}:{})});

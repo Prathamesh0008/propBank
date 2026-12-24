@@ -548,7 +548,15 @@ const PropertyDetails = () => {
             </div>
 
             <div className="pt-4 flex flex-wrap gap-4">
-              {user&&["owner","tenant","admin"].includes(property.userRole||"")&&<Button variant="outline" onClick={()=>navigate(`/attach-documents/${propertyId}`)}>Documents</Button>}
+              {user && ["owner", "tenant", "admin"].includes(property.userRole || "") && (
+  <Button
+    variant="outline"
+    className="bg-white text-[#10213d] border-white hover:bg-[#10213d] hover:text-white hover:border-white transition-colors"
+    onClick={() => navigate(`/attach-documents/${propertyId}`)}
+  >
+    Documents
+  </Button>
+)}
               {isTenant && (
                 <Button
                   variant="destructive"
@@ -1156,7 +1164,8 @@ const PropertyDetails = () => {
             )}
 
             {/* Owner Information */}
-            {(currentUserRole === 'admin' || isOwner || isTenant) ? <>
+            {/* Owner Information */}
+{(currentUserRole === 'admin' || isOwner) ? <>
             <Card className={styles.ownerCard}>
               <CardHeader>
                 <CardTitle>{property.ownerRole === "agent" ? "Agent Information" : "Owner Information"}</CardTitle>
@@ -1199,7 +1208,9 @@ const PropertyDetails = () => {
               </CardContent>
             </Card>
 
-            </> : <ContactOwnerEnquiry propertyId={property.id}/> }
+            </> : !isTenant ? (
+  <ContactOwnerEnquiry propertyId={property.id} />
+) : null}
 
             {/* Buyers Information */}
             {property.buyers && property.buyers.length > 0 && (

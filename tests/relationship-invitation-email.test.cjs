@@ -88,3 +88,172 @@ test('unauthenticated or unrelated users cannot create invitations or inspect de
 test('residential intake without a valid BHK layout cannot write records or queue invitations',async()=>{
  for(const configuration of [undefined,'invalid']){const app=fresh();const response=await submit(app,{...intake,configuration});assert.equal(response.status,400);assert.equal(Object.keys(app.state.properties).length,0);assert.equal(mailRows(app).length,0);await app.flush();assert.equal(app.emails.length,0);}
 });
+
+test('Owner Add Property includes owner and property details in tenant invitation', async () => {
+  const app = fresh();
+
+  const body = {
+    ...intake,
+    createdAs: 'owner',
+    reportedOwner: undefined,
+    ownerUID: 'owner',
+    rentalStatus: 'rented',
+    tenantEmail: 'tenant@example.com',
+    tenantFirstName: 'Test',
+    tenantLastName: 'Tenant',
+    mobileNumber: '9123456789'
+  };
+
+  const response = await submit(app, body, 'owner');
+
+  assert.equal(
+    response.status,
+    200,
+    await response.clone().text()
+  );
+
+  const row = mailRows(app)[0];
+
+  assert.ok(row);
+  assert.equal(row.eventType, 'relationship.tenant_invitation');
+
+  for (const value of [
+    `Owner name: ${app.state.users.owner.name}`,
+    'Property: Private flat secret',
+    'Property type: Residential',
+    'Configuration: 2 BHK',
+    'Building / society: Maple Society',
+    'City: Pune'
+  ]) {
+    assert.ok(
+      row.text.includes(value),
+      `Missing tenant invitation detail: ${value}`
+    );
+  }
+
+  await app.flush();
+
+  assert.equal(mailRows(app)[0].status, 'sent');
+});
+
+
+test('Existing Property Add Tenant includes correct owner and property details', async () => {
+  const app = fresh();
+
+  owned(app);
+
+  Object.assign(app.state.properties.P, {
+    title: 'Green Valley Apartments',
+    propertyType: 'residential',
+    configuration: '2 BHK',
+    buildingName: 'Green Valley',
+    city: 'Mumbai'
+  });
+
+  const response = await add(app);
+
+  assert.equal(
+    response.status,
+    200,
+    await response.clone().text()
+  );
+
+  const row = mailRows(app)[0];
+
+  assert.ok(row);
+
+  for (const value of [
+    `Owner name: ${app.state.users.owner.name}`,
+    'Property: Green Valley Apartments',
+    'Configuration: 2 BHK',
+    'City: Mumbai'
+  ]) {
+    assert.ok(
+      row.text.includes(value),
+      `Missing Add Tenant invitation detail: ${value}`
+    );
+  }
+
+  assert.ok(!app.state.properties.P.tenants[0].userUID);
+
+  await app.flush();
+
+  assert.equal(mailRows(app)[0].status, 'sent');
+});
+
+
+test('Unregistered tenant invitation excludes private agreement information', async () => {
+  const app = fresh();
+
+  owned(app);
+
+  const response = await add(
+    app,
+    assignment('unregistered@example.com')
+  );
+
+  assert.equal(response.status, 200);
+
+  const row = mailRows(app)[0];
+
+  assert.ok(row);
+
+  for (const value of [
+    'Monthly rent:',
+    'Security deposit:',
+    'Agreement start:',
+    'Agreement end:',
+    'Rent due date:',
+    '9123456789'
+  ]) {
+    assert.ok(
+      !row.text.includes(value) &&
+      !row.html.includes(value),
+      `Unexpected private information: ${value}`
+    );
+  }
+
+  assert.match(
+    row.text,
+    /verified email address/
+  );
+});
+
+
+test('Tenant invitation safely escapes owner and property information', () => {
+  const app = fresh();
+
+  const service = app.load(
+    '@/lib/server/services/relationship-invitation-email'
+  );
+
+  const template = service.invitationEmailTemplate(
+    'tenant',
+    false,
+    true,
+    {
+      ownerName: '<Owner>',
+      property: {
+        title: '<script>alert(1)</script>',
+        propertyType: 'residential',
+        configuration: '2 BHK'
+      }
+    }
+  );
+
+  assert.ok(template);
+
+  assert.ok(
+    template.html.includes('&lt;Owner&gt;')
+  );
+
+  assert.ok(
+    template.html.includes(
+      '&lt;script&gt;alert(1)&lt;/script&gt;'
+    )
+  );
+
+  assert.ok(
+    !template.html.includes('<script>alert(1)</script>')
+  );
+});

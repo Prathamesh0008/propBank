@@ -583,8 +583,47 @@ async function writeProperty(id:string,updates:RecordData,user:Awaited<ReturnTyp
     candidates.push(await prepareLink('tenant',id,s(tenant.phone),user.uid,ownerUID,s(tenant.id),tenant.email));
   }
   if(create&&updates.adminIntake===true)for(const claim of candidates)Object.assign(claim,{adminIntake:true,adminAuthorizedByUID:user.uid});
-  const intents=create?candidates.map(claim=>({claimId:s(claim.id),email:claim.relationship==='owner'?(updates.reportedOwner as RecordData)?.email:(updates.tenants as RecordData[]|undefined)?.find(t=>t.id===claim.tenantId)?.email,...(claim.relationship==='owner'?{property:{id,title:updates.title,propertyType:updates.propertyType,propertyCategory:updates.propertyCategory,configuration:updates.configuration,structure:updates.structure,buildingName:updates.buildingName,structuredAddress:updates.structuredAddress,city:updates.city}}:{})})):[];
-  let invitationEvents:TransactionalEmailEvent[]=[];
+const intents = create
+  ? candidates.map(claim => {
+      const tenant = (updates.tenants as RecordData[] | undefined)
+        ?.find(t => t.id === claim.tenantId);
+
+      return {
+        claimId: s(claim.id),
+        email: claim.relationship === 'owner'
+          ? (updates.reportedOwner as RecordData)?.email
+          : tenant?.email,
+        property: {
+          id,
+          title: updates.title,
+          propertyType: updates.propertyType,
+          propertyCategory: updates.propertyCategory,
+          configuration: updates.configuration,
+          structure: updates.structure,
+          buildingName: updates.buildingName,
+          structuredAddress: updates.structuredAddress,
+          city: updates.city,
+          ...(claim.relationship === 'tenant'
+            ? { ownerUID: updates.ownerUID }
+            : {})
+        },
+        ...(claim.relationship === 'tenant' && tenant
+          ? {
+              tenant: {
+                id: tenant.id,
+                propertyId: id,
+                ownerUID: updates.ownerUID,
+                monthlyRent: tenant.monthlyRent,
+                securityDeposit: tenant.securityDeposit,
+                leaseStartDate: tenant.leaseStartDate,
+                leaseEndDate: tenant.leaseEndDate,
+                paymentDueDate: tenant.paymentDueDate
+              }
+            }
+          : {})
+      };
+    })
+  : [];  let invitationEvents:TransactionalEmailEvent[]=[];
   const participantIds:string[]=[];
   const submittedUpdates={...updates},activityOperationId=randomUUID();let committedUpdates:RecordData={};
   const result=await db.runTransaction(async tx=>{
