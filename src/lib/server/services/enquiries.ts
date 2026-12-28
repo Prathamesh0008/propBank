@@ -72,6 +72,16 @@ export async function listEnquiries(request:Request) {
   }
   return jsonResponse({success:true,enquiries:result,hasMore,nextCursor:hasMore?page.at(-1)!.id:null,order:'record_id'});
 }
+/** A direct link resolves one authorized record, independently of list pagination. */
+export async function getEnquiry(request:Request,id:string){
+  const user=await requireUser(request);requireInboxRole(user);
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new ApiError(400,'Invalid enquiry ID');
+  const db=getDatabase(),notification=await notifications().doc(id).get();
+  if(!notification.exists||notification.data()?.type!=='property_enquiry')throw new ApiError(404,'Enquiry unavailable');
+  const tracking=(await assignments().doc(id).get()).data()||{};
+  if(user.role!=='admin'&&tracking.brokerUID!==user.uid)throw new ApiError(404,'Enquiry unavailable');
+  return jsonResponse({success:true,enquiry:project(id,notification.data()!,tracking)});
+}
 export async function updateEnquiry(request:Request,id:string) {
   const user=await requireUser(request);requireInboxRole(user);
   if(!id||id.includes('/')||id.length>200)throw new ApiError(400,'Invalid enquiry ID');

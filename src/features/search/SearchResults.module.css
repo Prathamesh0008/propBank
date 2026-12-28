@@ -16,3 +16,25 @@
 @media(min-width:801px) and (max-width:1200px){.searchSection{grid-template-columns:1fr}.modeSwitch{width:180px}.searchForm{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) auto}.pageHeader>div{max-width:58%}.headerDescription{font-size:15px}.pageHeader{background-size:100% 100%,65% auto}}
 @media(max-width:800px){.shell{padding-top:0}.searchSection{grid-template-columns:1fr;padding:18px}.modeSwitch{width:180px}.searchForm{grid-template-columns:repeat(2,minmax(0,1fr))}.pageHeader{min-height:225px;background-size:100% 100%,75% auto;background-image:linear-gradient(90deg,#faf7f1 0%,#faf7f1f5 35%,#faf7f1c9 58%,#faf7f130 100%),url('/images/hero/urban-residences.webp')}.pageHeader>div{max-width:82%}.pageHeader h1{font-size:40px}.headerDescription{font-size:15px}.resultsGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.propertyBody{padding:16px}.propertyBody h3{font-size:19px}.price{font-size:20px}.propertyActions a,.propertyActions button{font-size:13px;padding:9px 8px}}
 @media(max-width:550px){.shell{padding:0 16px 28px}.pageHeader{min-height:222px;padding:24px 0;background-size:100% 100%,auto 100%;background-position:center,right center;background-image:linear-gradient(90deg,#faf7f1f7 0%,#faf7f1eb 40%,#faf7f1c4 100%),url('/images/hero/urban-residences.webp')}.pageHeader>div{max-width:100%;padding:0}.pageHeader h1{font-size:36px}.headerDescription{font-size:14px;margin-top:12px}.searchSection{margin-top:16px;padding:14px;gap:14px}.modeSwitch{width:100%}.mode,.modeActive{min-height:43px}.searchForm{grid-template-columns:minmax(0,1fr);gap:11px}.selectField input,.selectField select,.searchField input{font-size:16px}.searchField{min-height:60px}.selectField{min-height:60px}.submit{min-height:48px}.resultsGrid{grid-template-columns:minmax(0,1fr);gap:20px}.resultsHeading h2{font-size:28px}.resultsHeading{gap:14px}.sortControl{font-size:12px}.propertyImageLink{aspect-ratio:1.7}.propertyBody{padding:18px}.propertyBody h3{font-size:21px}.price{font-size:22px}.propertyActions a,.propertyActions button{font-size:14px;min-height:44px}}
+.searchFormWithDetail{grid-template-columns:minmax(0,1.2fr) minmax(0,.85fr) minmax(0,.75fr) minmax(0,.9fr) auto}
+@media(max-width:1200px){.searchFormWithDetail{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.searchFormWithDetail{grid-template-columns:minmax(0,1fr)}}
+
+/* All Properties: responsive price range and conditional category details. */
+.searchSection { grid-template-columns: minmax(0, 1fr); }
+.modeSwitch { width: 180px; justify-self: start; }
+.searchForm { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) auto; }
+.searchFormWithDetail { grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)) auto; }
+.searchForm > * { min-width: 0; }
+.selectField .customPrice { border: 1px solid #ded9ce; border-radius: 5px; padding: 6px; box-sizing: border-box; }
+@media (max-width: 1200px) {
+  .searchForm, .searchFormWithDetail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .searchForm, .searchFormWithDetail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .submit { grid-column: 1 / -1; }
+}
+@media (max-width: 550px) {
+  .searchForm, .searchFormWithDetail { grid-template-columns: minmax(0, 1fr); }
+  .modeSwitch { width: 100%; }
+}

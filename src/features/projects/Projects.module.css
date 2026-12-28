@@ -155,3 +155,18 @@
 /* Final public-page spacing and secondary-copy readability. */
 @media(min-width:901px){.compactSection{padding-block:20px}.compactSection .sectionTitle{margin-bottom:14px}}
 @media(max-width:650px){.listingPage .cardFacts,.main .registrationReference,.listingPage .cardDeveloper,.detailsPage .summaryFacts dt,.detailsPage .factLabel,.main .legalNote,.detailsPage .unitCell>span{font-size:14px;color:#526176;line-height:1.6}.detailsPage .registrationRows p{font-size:15px;line-height:1.6}.detailsPage .summaryFacts dd{line-height:1.6}}
+
+/* Projects search only: preserve shared details and admin preview styles. */
+.listingPage .searchPanel{background:#fff;padding:24px;border-radius:14px;box-shadow:0 5px 20px #0b1d3908}
+.listingPage .quickFilters{grid-template-columns:minmax(0,1.65fr) repeat(3,minmax(0,1fr)) auto;gap:12px;align-items:start}
+.listingPage .quickFilters[data-detail=true]{grid-template-columns:minmax(0,1.55fr) repeat(4,minmax(0,1fr)) auto}
+.listingPage .quickFilters>.primary{margin-top:27px;min-height:48px;gap:8px;white-space:nowrap;padding-inline:14px}
+.listingPage .searchPanel input,.listingPage .searchPanel select{background:#fffdfa;border-radius:8px}
+.listingPage .filterToolbar{position:relative;margin-top:14px;border-top:1px solid #e5ddce}
+.listingPage .filterToolbar .moreFilters{margin:0;padding-top:4px;border-top:0}
+.listingPage .filterToolbar summary{display:flex;align-items:center;gap:8px;width:fit-content;color:#0b1d39;font-weight:600;list-style:none}
+.listingPage .filterToolbar summary::-webkit-details-marker{display:none}
+.listingPage .filterToolbar .clearSearch{position:absolute;right:0;top:4px;background:transparent;border:0;color:#896523;gap:5px;padding:8px;min-height:44px}
+@media(max-width:1100px){.listingPage .quickFilters,.listingPage .quickFilters[data-detail=true]{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:750px){.listingPage .quickFilters,.listingPage .quickFilters[data-detail=true]{grid-template-columns:repeat(2,minmax(0,1fr))}.listingPage .quickFilters>label:first-child{grid-column:1/-1}}
+@media(max-width:550px){.listingPage .searchPanel{padding:16px}.listingPage .quickFilters,.listingPage .quickFilters[data-detail=true]{grid-template-columns:minmax(0,1fr)}.listingPage .quickFilters>.primary{margin-top:0;width:100%}}

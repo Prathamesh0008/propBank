@@ -74,7 +74,7 @@ test('owners/customers cannot retrieve private tracking through notifications, p
   const response=await route(app,'admin/notifications').GET(request(url,'owner'));assert.equal(response.status,200);const text=await response.text();assert.ok(!text.includes('PRIVATE_ASSIGNMENT_SECRET'));assert.ok(!text.includes('PRIVATE_BROKER_SECRET'));
  }
  const hub=await route(app,'property-hub').GET(request('/property-hub?propertyId=P','owner'));assert.equal(hub.status,200);assert.ok(!(await hub.text()).includes('PRIVATE_BROKER_SECRET'));
- assert.equal((await route(app,'enquiries/[id]').GET(request('/enquiries/E','owner'),context('E'))).status,405);
+ assert.equal((await route(app,'enquiries/[id]').GET(request('/enquiries/E','owner'),context('E'))).status,403);
 });
 
 test('invalid status, oversized notes, wrong notification types and mixed payloads fail without writes',async()=>{

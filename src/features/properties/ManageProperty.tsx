@@ -684,7 +684,7 @@ const ManageProperty = () => {
                                               variant="outline"
                                               className="text-xs"
                                             >
-                                              Owner
+                                              {property.ownerConnectionStatus==='connected'?'Owner Connected':'Owner'}
                                             </Badge>
                                           </div>
 
@@ -930,7 +930,6 @@ const ManageProperty = () => {
                           </div>
                         )}
                       </div>
-
                     ) : (
                       /* Tenant Properties Section */
                       <div className={workspaceStyles.portfolioGrid}>
@@ -975,7 +974,7 @@ const ManageProperty = () => {
                                               Tenant
                                             </Badge>
                                           </div>
-                                          {property.moderationStatus&&<Badge variant="outline">Listing: {property.moderationStatus.replaceAll('_',' ')}</Badge>}
+                                          {property.moderationStatus&&<Badge variant="outline">{property.moderationStatus==='private_management'?'Private management':`Listing: ${property.moderationStatus.replaceAll('_',' ')}`}</Badge>}
                                           {property.createdAs === 'tenant' && (
   property.ownerConnectionStatus === 'connected' ||
   property.ownershipVerification === 'verified' ? (

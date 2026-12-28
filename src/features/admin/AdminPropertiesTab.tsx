@@ -30,7 +30,7 @@ export const AdminPropertiesTab = ({section='all',overview=false,loading,propert
   const directory=useMemo(()=>adminPropertyDirectory(properties.filter(property=>matchesAdminPropertySection(property,section))),[properties,section]);
   const status=propertyReviewStatus;
   const states=Array.from(new Set(["pending_review","approved","rejected","changes_requested",...directory.all.map(status)]));
-  const labels:Record<string,string>={pending_review:'Pending Review',approved:'Approved',rejected:'Rejected',changes_requested:'Changes Requested',unreviewed:'Unreviewed'};
+  const labels:Record<string,string>={pending_review:'Pending Review',approved:'Approved',rejected:'Rejected',changes_requested:'Changes Requested',unreviewed:'Unreviewed',private_management:'Private Management'};
   const label=(value:string)=>labels[value]||value.replaceAll('_',' ');
   const visible=visibleAdminProperties(directory,tab,filter).filter(p=>[p.title,p.buildingName,p.address,p.ownerName,p.id].some(value=>String(value||'').toLowerCase().includes(search.trim().toLowerCase())));
   return (
@@ -40,7 +40,7 @@ export const AdminPropertiesTab = ({section='all',overview=false,loading,propert
     {tab==='all'&&<label>Review status<select aria-label="Review status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{states.map(state=><option key={state} value={state}>{label(state)} ({directory.all.filter(property=>status(property)===state).length})</option>)}</select></label>}</div>}
     {loading ? <div className={styles.skeletons}>{[1,2,3].map(i=><Skeleton key={i} className="h-24 w-full"/>)}</div> : visible.length===0 ? <div className={styles.empty}><Building2 size={28}/><p>{tab==='pending'?'No properties awaiting approval.':'No properties found.'}</p></div> :
     <div className={styles.tableScroll} role="region" aria-label={overview?'Portfolio overview':title} tabIndex={0}><table className={styles.table}><thead><tr><th scope="col">Property / Unit</th><th scope="col">Owner</th><th scope="col">Category / Purpose</th><th scope="col">Moderation</th><th scope="col">Occupancy</th><th scope="col">Price / Rent</th><th scope="col">Agreement</th><th scope="col">Action</th></tr></thead><tbody>{visible.map(property=>{
-      const reported=property.createdAs==='tenant'&&property.ownershipVerification!=='approved';
+      const reported=property.createdAs==='tenant'&&property.ownershipVerification!=='verified';
       return <tr key={property.id}><td><strong>{property.buildingName||property.title||'Unnamed property'}</strong><small>{[property.unitNumber,property.propertyType].filter(Boolean).join(' / ')||'Unit not recorded'}</small></td>
       <td>{reported?(property.reportedOwner?.personName||property.reportedOwner?.companyName||'Not recorded'):(property.ownerName||'Not recorded')}{reported&&<small>Reported owner / Verification pending</small>}</td>
       <td>{property.propertyType||'Not recorded'}<small>{purposeLabel(property.listingType)}</small></td><td><span className={styles.status} data-status={status(property)}>{label(status(property))}</span></td>

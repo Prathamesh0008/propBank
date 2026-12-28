@@ -46,13 +46,13 @@ export async function createTenants(request:Request) {
   const ref=getDatabase().collection(COLLECTIONS.properties).doc(s(req.propertyId));const snapshot=await ref.get();
   if(!snapshot.exists)return plainError('Property not found',404);
   const raw=snapshot.data()||{};const property=model('Property',raw);requireOwnerOrAdmin(user,raw);
-  if(req.ownerUID!==property.ownerUID)throw new AccessError(403,'Property owner access required');
+  if(req.ownerUID!==authorizedOwnerUID(raw))throw new AccessError(403,'Property owner access required');
   const added:RecordData[]=[],inventoryInputs=new Map<string,unknown>();
   for(const value of tenants) {
     if(!value.firstName||!value.lastName||!value.email||!value.phone)return plainError(`First name, last name, email, and phone are required for tenant ${s(value.firstName)} ${s(value.lastName)}`,400);
     const email=normalizeEmailAddress(value.email);if(!email)return plainError('Invalid tenant email',400);value.email=email;
     if(value.nextAgreementDraft!==undefined&&value.nextAgreementDraft!==null){value.nextAgreementDraft=normalizeNextAgreementDraft(value.nextAgreementDraft,s(value.leaseEndDate));const error=validateNextAgreementDraft(value.nextAgreementDraft,s(value.leaseEndDate));if(error)return plainError(error,400);}
-    const doc=collection().doc();const now=new Date();const tenant:RecordData={...model('Tenant',{...value,userUID:'',linkConfirmationRequired:true,phoneE164:validContact(value.phone),id:doc.id,propertyId:req.propertyId,ownerUID:req.ownerUID,isActive:true,createdAt:now,updatedAt:now}),...(value.nextAgreementDraft?{nextAgreementDraft:value.nextAgreementDraft}:{})};
+    const doc=collection().doc();const now=new Date();const tenant:RecordData={...model('Tenant',{...value,userUID:'',linkConfirmationRequired:true,phoneE164:validContact(value.phone),id:doc.id,propertyId:req.propertyId,ownerUID:property.ownerUID,isActive:true,createdAt:now,updatedAt:now}),...(value.nextAgreementDraft?{nextAgreementDraft:value.nextAgreementDraft}:{})};
     const embedded={...tenant};delete embedded.propertyId;delete embedded.ownerUID;
     if(!tenant.isMarried||!tenant.spouse)delete embedded.spouse;
     if('inventory' in value)inventoryInputs.set(s(tenant.id),value.inventory);
@@ -66,7 +66,7 @@ export async function createTenants(request:Request) {
     invitationEvents=[];
     const fresh=await tx.get(ref);if(!fresh.exists)throw new AccessError(403,'Property access required');
     requireOwnerOrAdmin(user,fresh.data()||{});
-    if(fresh.data()?.ownerUID!==req.ownerUID)throw new AccessError(403,'Property owner changed');
+    if(authorizedOwnerUID(fresh.data()||{})!==req.ownerUID)throw new AccessError(403,'Property owner changed');
     if(req.expectedPropertyUpdatedAt){const at=fresh.data()?.updatedAt,millis=at?.toDate?at.toDate().getTime():new Date(at||0).getTime();if(millis!==new Date(s(req.expectedPropertyUpdatedAt)).getTime())throw new ApiError(409,'Property changed; reload before saving');}
     for(const tenant of added){try{tenant.agreementInventory=inventoryProposal(inventoryInputs.has(s(tenant.id))?inventoryInputs.get(s(tenant.id)):propertyInventory(fresh.data()?.furnishedChecklist),user.uid,0);}catch(error){throw new ApiError(400,error instanceof Error?error.message:'Invalid inventory');}}
     const revision=Number(fresh.data()?.tenancyRevision||0);if(req.expectedTenancyRevision!==undefined&&req.expectedTenancyRevision!==revision)throw new ApiError(409,'Tenancy changed; refresh before adding a tenant');
@@ -126,7 +126,7 @@ invitationEvents = [
 ];
     const intent=await stageUserEvent(tx,{actorUID:user.uid,emailContext:propertyEmailContext({...fresh.data(),id:s(req.propertyId)},[],{nextStep:'Review the tenant information in PropBank. Any required identity confirmation must be completed before access is granted.'}),eventType:'tenancy.tenant_assigned',eventId:`${s(req.propertyId)}:${added.map(t=>s(t.id)).join(',')}:assigned`,recipients:[{uid:s(property.ownerUID),role:'owner',name:s(property.ownerName)},...added.filter(t=>t.userUID).map(t=>({uid:s(t.userUID),role:'tenant',name:[s(t.firstName),s(t.lastName)].filter(Boolean).join(' ')}))],propertyId:s(req.propertyId),recordId:s(req.propertyId),templateId:'tenant-assigned',subject:'Tenant assignment confirmed',title:'Tenant relationship updated',bodyHtml:`<p>A tenant was assigned to <strong>${escapeHtml(s(property.title))}</strong>.</p>`,bodyText:`A tenant was assigned to ${s(property.title)}.`,action:{label:'View rental details',path:`/manage-property/${s(req.propertyId)}`}});intentIds.push(intent.id);
     intent.write();writeLinks();lifecycle.write();
-    for(const tenant of added)tx.create(collection().doc(s(tenant.id)),{...storeModel('Tenant',{...tenant,propertyId:req.propertyId,ownerUID:req.ownerUID}),...(tenant.nextAgreementDraft?{nextAgreementDraft:tenant.nextAgreementDraft}:{})});
+    for(const tenant of added)tx.create(collection().doc(s(tenant.id)),{...storeModel('Tenant',{...tenant,propertyId:req.propertyId,ownerUID:property.ownerUID}),...(tenant.nextAgreementDraft?{nextAgreementDraft:tenant.nextAgreementDraft}:{})});
     const tenancy:RecordData={};
     if(!previous.some((tenant:RecordData)=>tenant.isActive===true)) {
       for(const [root,field] of [['monthlyRent','monthlyRent'],['securityDeposit','securityDeposit'],['paymentDueDate','paymentDueDate'],['agreementStartDate','leaseStartDate'],['agreementEndDate','leaseEndDate']])if(added[0][field])tenancy[root]=added[0][field];
@@ -143,7 +143,7 @@ invitationEvents = [
   });
   if(invitationEvents.length)dispatchEmailOutbox(invitationEvents);
   for(const tenant of added) {
-    if(tenant.userUID)await bestEffort(async()=>{const target=await getUser(s(tenant.userUID));if(!target)return;Object.assign(target,{rentedPropertyId:req.propertyId,rentedPropertyOwnerId:property.ownerUID,rentedPropertyOwnerName:property.ownerName,updatedAt:new Date()});await saveUser(target);});
+    if(tenant.userUID)await bestEffort(async()=>{const target=await getUser(s(tenant.userUID));if(!target)return;Object.assign(target,{rentedPropertyId:req.propertyId,rentedPropertyOwnerId:authorizedOwnerUID(raw),rentedPropertyOwnerName:property.ownerName,updatedAt:new Date()});await saveUser(target);});
   }
   dispatchNotificationIntents(intentIds);
   return jsonResponse({success:true,message:`${added.length} tenant(s) added successfully`,tenants:wireValue(added)});
@@ -152,7 +152,7 @@ export async function listTenants(request:Request) {
   const id=new URL(request.url).searchParams.get('propertyId');if(!id)return plainError('Property ID is required',400);
   const user=await identity(request);const property=await propertyMember(user,id);if(!property)return plainError('Property not found',404);
   let tenants=await getRecords(collection().where('propertyId','==',id).where('isActive','==',true),'Tenant');
-  if(user.role!=='admin'&&user.uid!==property.ownerUID)tenants=tenants.filter(t=>t.userUID===user.uid||(!t.userUID&&t.linkConfirmationRequired!==true&&user.token.email_verified===true&&s(t.email).toLowerCase()===user.token.email?.toLowerCase()));
+  if(user.role!=='admin'&&user.uid!==authorizedOwnerUID(property))tenants=tenants.filter(t=>t.userUID===user.uid||(!t.userUID&&t.linkConfirmationRequired!==true&&user.token.email_verified===true&&s(t.email).toLowerCase()===user.token.email?.toLowerCase()));
   return jsonResponse({success:true,tenants:tenants.length?tenants.map(t=>wireModel('Tenant',t)):null});
 }
 export async function getTenant(request:Request,id:string) {
@@ -200,7 +200,9 @@ export async function updateTenant(request:Request,id:string) {
 }
 export async function deleteTenant(request:Request,id:string) {
   const user=await identity(request);const tenant=await getRecord(COLLECTIONS.tenants,id,'Tenant');if(!tenant)return plainError('Tenant not found',404);
-  requireSelfOrAdmin(user,s(tenant.ownerUID));await syncTenant(id,{isActive:false,updatedAt:new Date()},user);
+  const ownerProperty=(await getDatabase().collection(COLLECTIONS.properties).doc(s(tenant.propertyId)).get()).data();
+  if(!ownerProperty||ownerProperty.ownerUID!==tenant.ownerUID)throw new AccessError(403,'Owner relationship changed');
+  requireOwnerOrAdmin(user,ownerProperty);await syncTenant(id,{isActive:false,updatedAt:new Date()},user);
   return jsonResponse({success:true,message:'Tenant deleted successfully'});
 }
 export async function manageAdminTenancy(request:Request,propertyId:string) {

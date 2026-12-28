@@ -1,5 +1,5 @@
 export const enquiryStatuses = {
-  new: 'New', contacted: 'Contacted', visit_scheduled: 'Visit Scheduled',
+  new: 'New', contacted: 'Contacted', closed: 'Closed', visit_scheduled: 'Visit Scheduled',
   negotiating: 'Negotiating', closed_won: 'Closed Won', closed_lost: 'Closed Lost',
 } as const;
 export type EnquiryStatus = keyof typeof enquiryStatuses;

@@ -149,7 +149,7 @@ async function member(user:AuthenticatedUser,id:string) {
   return p;
 }
 export function filePropertyRelationships(p:RecordData) {
-  return {ownerUID:p.ownerUID,createdAs:p.createdAs,ownershipVerification:p.ownershipVerification,tenants:p.listingType==='manage'?[]:(p.tenants||[]).length?p.tenants:[{email:p.tenantEmail,isActive:p.rentalStatus==='rented'}]};
+  return {ownerUID:p.ownerUID,createdAs:p.createdAs,ownershipVerification:p.ownershipVerification,connectedOwnerUID:p.connectedOwnerUID,connectedOwnerAt:p.connectedOwnerAt,submittedByUID:p.submittedByUID,relationshipHistory:p.relationshipHistory,tenants:p.listingType==='manage'?[]:(p.tenants||[]).length?p.tenants:[{email:p.tenantEmail,isActive:p.rentalStatus==='rented'}]};
 }
 async function canReadBinding(user:AuthenticatedUser,binding:Binding,data:RecordData) {
   if(binding.collection==='siteSettings'){requireAdmin(user);return;}

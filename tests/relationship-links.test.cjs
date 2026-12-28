@@ -1,5 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
 const {isolated,users,defaults,properties,request,route,context}=require('./fixtures/native-server.cjs');
 const OWNER_PHONE='+919876543210',TENANT_PHONE='+919123456789';
 const {registrySeed}=require('./fixtures/mobile-registry.cjs');
@@ -11,6 +12,37 @@ const read=async(app,uid)=>{const response=await route(app,'relationship-links')
 const intake={propertyTitle:'Private Flat',propertyType:'residential',configuration:'2 BHK',location:'Private Address',createdAs:'tenant',reportedOwner:{personName:'Reported Owner',phone:'9876543210'},monthlyRent:'25000',securityDeposit:'50000',paymentDueDate:'5',agreementPeriod:'12',agreementStartDate:'2026-01-01',agreementEndDate:'2026-12-31',tenantFirstName:'Tenant',tenantEmail:'forged@invalid.test'};
 async function tenantFirst(app,overrides={}){const response=await route(app,'properties').POST(request('/properties','tenant','POST',{...intake,...overrides}));assert.equal(response.status,200,await response.clone().text());return (await response.json()).property.id;}
 function owned(app){app.state.properties.P={...structuredClone(properties.P),tenants:[],rentalStatus:'available',agreementHistory:[{action:'keep'}],rentLedger:{'2026-01':{status:'paid'}},historicalField:'preserve'};}
+
+test('stale signed-in Owner receives a precise reauthentication challenge; fresh identity accepts once',async()=>{
+ const app=fresh();prove(app,'owner',OWNER_PHONE);
+ const pid=await tenantFirst(app,{reportedOwner:{...intake.reportedOwner,email:'owner@test.invalid'}});
+ const claim=claims(app)[0];await read(app,'owner');
+ app.claims.owner.auth_time=1;
+ const claimBefore=structuredClone(app.state.relationship_links[claim.id]);
+ const propertyBefore=structuredClone(app.state.properties[pid]);
+ const noticesBefore=Object.keys(app.state.admin_notifications||{}).length;
+ const mailBefore=Object.keys(app.state.email_deliveries||{}).length;
+ const stale=await action(app,'owner','accept_owner_connection',claim.id,{expectedVersion:claim.version});
+ assert.equal(stale.status,403);assert.equal((await stale.json()).code,'RECENT_SIGN_IN_REQUIRED');
+ assert.deepEqual(app.state.relationship_links[claim.id],claimBefore);
+ assert.equal(JSON.stringify(app.state.properties[pid]),JSON.stringify(propertyBefore));
+ assert.equal(Object.keys(app.state.admin_notifications||{}).length,noticesBefore);
+ assert.equal(Object.keys(app.state.email_deliveries||{}).length,mailBefore);
+ assert.equal(app.state.properties[pid].connectedOwnerUID||'','');
+ app.claims.owner.auth_time=Math.floor(Date.now()/1000);
+ const accepted=await action(app,'owner','accept_owner_connection',claim.id,{expectedVersion:claim.version});
+ assert.equal(accepted.status,200,await accepted.clone().text());
+ assert.equal((await action(app,'owner','accept_owner_connection',claim.id)).status,200);
+ assert.equal(app.state.properties[pid].connectedOwnerUID,'owner');
+ assert.equal(app.state.properties[pid].relationshipHistory.filter(row=>row.action==='owner_connection_accepted').length,1);
+ assert.equal(Object.values(app.state.email_deliveries||{}).filter(row=>row.eventType==='relationship.owner_connected').length,1);
+ assert.equal((await read(app,'owner')).connections.some(row=>row.id===claim.id&&row.status!=='linked'),false);
+ const ownedResponse=await route(app,'properties').GET(request('/properties?ownerUID=owner','owner'));
+ assert.equal(ownedResponse.status,200);assert.equal((await ownedResponse.json()).properties.some(row=>row.id===pid),true);
+ prove(app,'other',OWNER_PHONE);
+ assert.equal((await action(app,'other','accept_owner_connection',claim.id)).status,403);
+ assert.equal((await route(app,'relationship-links').POST(request('/relationship-links','expired-owner','POST',{action:'accept_owner_connection',claimId:claim.id}))).status,401);
+});
 async function invite(app,overrides={}){const response=await route(app,'tenants').POST(request('/tenants','owner','POST',{propertyId:'P',ownerUID:'owner',tenants:[{firstName:'Tenant',lastName:'Name',email:'tenant@test.invalid',phone:'9123456789',monthlyRent:'25000',securityDeposit:'50000',leaseStartDate:'2026-01-01',leaseEndDate:'2026-12-31',paymentDueDate:'5',...overrides}]}));assert.equal(response.status,200,await response.clone().text());return claims(app).find(c=>c.relationship==='tenant');}
 const approval=(app,pid,uid='owner')=>{app.state.documents.D={id:'D',propertyId:pid};return route(app,'owner-verification').POST(request('/owner-verification','admin','POST',{propertyId:pid,ownerUID:uid,evidenceDocumentId:'D',reviewNote:'Evidence independently reviewed',expectedVersion:0}));};
 
@@ -18,11 +50,34 @@ test('Indian contact canonicalization validates strict national and E.164 forms'
 
 test('tenant-created property persists unregistered owner discovery without granting ownership or trusting submitted tenant email',async()=>{const app=fresh();delete app.state.users.owner;const pid=await tenantFirst(app);const property=app.state.properties[pid],claim=claims(app)[0];assert.equal(property.ownerUID,'');assert.equal(property.reportedOwner.phone,'9876543210');assert.equal(property.reportedOwner.phoneE164,OWNER_PHONE);assert.equal(claim.contactE164,OWNER_PHONE);assert.equal(claim.candidateUID,'');assert.equal(claim.status,'verification_required');assert.equal(property.tenants[0].userUID,'tenant');assert.equal(property.tenants[0].email,'tenant@test.invalid');assert.equal(Object.keys(app.state.properties).length,1);});
 
-test('verified reported Owner can accept connection without gaining ownership before documentary approval',async()=>{
+test('private Tenant submission stages one Admin notice and one Owner invitation; retry creates no duplicates',async()=>{
+ const app=fresh();prove(app,'owner',OWNER_PHONE);const details={...intake.reportedOwner,email:'owner@test.invalid'};
+ const pid=await tenantFirst(app,{reportedOwner:details});assert.equal(await tenantFirst(app,{reportedOwner:details}),pid);
+ assert.equal(app.state.properties[pid].moderationStatus,'private_management');assert.equal(claims(app).length,1);
+ const notices=Object.values(app.state.admin_notifications||{}).filter(row=>row.propertyId===pid);assert.equal(notices.length,1);assert.equal(notices[0].title,'Tenant Property Added');assert.equal(notices[0].destination,`/admin?tab=properties&propertyId=${pid}`);
+ const feed=await route(app,'admin/notifications/feed').GET(request('/admin/notifications/feed','admin'));assert.equal(feed.status,200);const card=(await feed.json()).items.find(row=>row.propertyId===pid);assert.equal(card.tenantProperty.propertyName,'Private Flat');assert.equal(card.tenantProperty.connectionStatus,'Awaiting Owner Response');assert.equal(card.destination,`/admin?tab=properties&propertyId=${pid}`);
+ assert.equal(Object.values(app.state.email_deliveries||{}).filter(row=>row.eventType==='relationship.owner_invitation').length,1);
+ assert.equal(Object.values(app.state.email_deliveries||{}).filter(row=>row.eventType==='property.submitted').length,0);
+});
+
+test('Owner rejection notifies Tenant once and cannot create a second decision',async()=>{
+ const app=fresh();prove(app,'owner',OWNER_PHONE);const pid=await tenantFirst(app,{reportedOwner:{...intake.reportedOwner,email:'owner@test.invalid'}}),claim=claims(app)[0];
+ assert.equal((await action(app,'owner','reject',claim.id)).status,200);assert.equal((await action(app,'owner','reject',claim.id)).status,200);
+ assert.equal(app.state.relationship_links[claim.id].status,'rejected');assert.equal(app.state.properties[pid].ownerUID,'');
+ const notices=Object.values(app.state.email_deliveries||{}).filter(row=>row.eventType==='relationship.owner_rejected');assert.equal(notices.length,1);assert.equal(notices[0].recipientUID,'tenant');
+});
+test('private submission Admin card shows property and Tenant without delivery metadata',()=>{
+ const source=fs.readFileSync('src/features/admin/AdminNotificationFeed.tsx','utf8');const card=source.slice(source.indexOf('{n.tenantProperty?<>'),source.indexOf('</>:n.enquiry?<>'));
+ assert.match(card,/Tenant Property Added/);assert.match(card,/Owner connection:/);assert.match(card,/View Property/);assert.match(card,/openNotice\(n\)/);assert.doesNotMatch(card,/emailStatus|Internal reference|propertyId/);
+});
+
+test('verified reported Owner gains private management on acceptance without publishing',async()=>{
  class Command{constructor(input){this.input=input;}};class S3Client{};
  const app=fresh({modules:{'@aws-sdk/client-s3':{S3Client,GetObjectCommand:Command,HeadObjectCommand:Command,PutObjectCommand:Command},'@aws-sdk/s3-request-presigner':{getSignedUrl:async()=>''}}}),details={email:'owner@test.invalid',personName:'Owner'},structuredAddress={structured:{buildingName:'Maple Society',streetLocality:'Central locality',city:'Pune',state:'Maharashtra',postalCode:'411001',country:'India'},legacyText:''};
  prove(app,'owner',OWNER_PHONE);
  const pid=await tenantFirst(app,{reportedOwner:{...intake.reportedOwner,...details},structuredAddress,buildingName:'Maple Society'}),claim=claims(app)[0],beforeNotices=Object.keys(app.state.admin_notifications||{}).length;
+ app.state.properties[pid].ownerName='Stale reported name';app.state.properties[pid].ownerEmail='stale@example.invalid';
+ const beforeConnection=await(await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'tenant'),context(pid))).json();assert.equal(beforeConnection.property.ownerName,'');assert.equal(beforeConnection.property.ownerEmail,'');
  const ownerView=await read(app,'owner'),connection=ownerView.connections[0];
  assert.equal(connection.propertyId,undefined);assert.equal(connection.propertyLabel,'Private Flat');assert.equal(connection.acceptanceReady,true);assert.equal(connection.status,'verification_required');
  assert.equal(connection.review.propertyType,'residential');assert.equal(connection.review.configuration,'2 BHK');assert.equal(connection.review.buildingName,'Maple Society');assert.equal(connection.review.locality,'Central locality');assert.equal(connection.review.city,'Pune');assert.equal(connection.review.tenantName,'Tenant');assert.equal(connection.review.requestStatus,'Awaiting Owner response');assert.ok(connection.review.requestDate);
@@ -32,20 +87,29 @@ test('verified reported Owner can accept connection without gaining ownership be
  const canonical=Object.values(app.state.tenants).find(row=>row.propertyId===pid);assert.equal(canonical.connectedOwnerUID,'owner');assert.equal(app.state.properties[pid].tenants[0].connectedOwnerUID,'owner');
  assert.equal((await action(app,'owner','accept_owner_connection',claim.id)).status,200);assert.equal(app.state.properties[pid].relationshipHistory.filter(row=>row.action==='owner_connection_accepted').length,1);
  const ownerNotices=Object.values(app.state.email_deliveries||{}).filter(row=>row.eventType==='relationship.owner_connected');assert.equal(ownerNotices.length,1);assert.equal(ownerNotices[0].recipientUID,'tenant');assert.match(JSON.stringify(ownerNotices[0]),/Private Flat/);
- assert.equal((await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'owner'),context(pid))).status,404);
- assert.equal((await route(app,'properties/[id]').PUT(request(`/properties/${pid}`,'owner','PUT',{propertyTitle:'Unauthorized edit'}),context(pid))).status,403);
- const owned=await(await route(app,'properties').GET(request('/properties?ownerUID=owner','owner'))).json();assert.equal(!!owned.properties?.some(row=>row.id===pid),false);
- assert.equal((await route(app,'property-hub').GET(request(`/property-hub?propertyId=${pid}`,'owner'))).status,403);
+ const preview=await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'owner'),context(pid));assert.equal(preview.status,200);const safe=(await preview.json()).property;assert.equal(safe.userRole,'owner');assert.equal(safe.ownerConnectionStatus,'connected');assert.equal(safe.title,'Private Flat');assert.equal(safe.ownerName,'Owner');assert.equal(safe.ownerEmail,'owner@test.invalid');
+ const ownerRefresh=await(await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'owner'),context(pid))).json();assert.equal(ownerRefresh.property.ownerEmail,'owner@test.invalid');
+ const adminDetail=await(await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'admin'),context(pid))).json();assert.equal(adminDetail.property.ownerName,'Owner');assert.equal(adminDetail.property.ownerEmail,'owner@test.invalid');
+ assert.equal((await route(app,'properties/[id]').PUT(request(`/properties/${pid}`,'owner','PUT',{description:'Owner management update'}),context(pid))).status,200);
+ const owned=await(await route(app,'properties').GET(request('/properties?ownerUID=owner','owner'))).json();assert.equal(owned.properties.find(row=>row.id===pid)?.userRole,'owner');assert.equal(owned.properties.find(row=>row.id===pid)?.ownerConnectionStatus,'connected');
+ const refreshed=await(await route(app,'properties').GET(request('/properties?ownerUID=owner','owner'))).json();assert.equal(refreshed.properties.find(row=>row.id===pid)?.userRole,'owner');
+ const hubResponse=await route(app,'property-hub').GET(request('/property-hub?cursor=&negotiationRole=&negotiationCursor=','owner'));assert.equal(hubResponse.status,200,await hubResponse.clone().text());const hub=(await hubResponse.json());assert.equal(hub.hubs.some(row=>row.property.id===pid),true);
+ const tenantList=await route(app,'tenants').GET(request(`/tenants?propertyId=${pid}`,'owner'));assert.equal(tenantList.status,200);assert.equal((await tenantList.json()).tenants.length,1);
+ const unrelated=await(await route(app,'properties').GET(request('/properties?ownerUID=other','other'))).json();assert.equal((unrelated.properties||[]).some(row=>row.id===pid),false);
+ assert.equal((await route(app,'properties/[id]').PUT(request(`/properties/${pid}`,'other','PUT',{description:'Unauthorized'}),context(pid))).status,403);
+ assert.equal((await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'other'),context(pid))).status,404);
+ assert.equal((await route(app,'property-hub').GET(request(`/property-hub?propertyId=${pid}`,'owner'))).status,200);
  const rented=await(await route(app,'properties/tenant').GET(request('/properties/tenant?tenantUID=tenant','tenant'))).json();assert.equal(rented.properties.some(row=>row.id===pid),true);assert.equal(rented.properties.find(row=>row.id===pid).ownerEmail,'owner@test.invalid');assert.equal(rented.properties.find(row=>row.id===pid).ownerName,'Owner');
  const detail=await(await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'tenant'),context(pid))).json();assert.equal(detail.property.ownerEmail,'owner@test.invalid');assert.equal(detail.property.ownerName,'Owner');
- const anonymous=await(await route(app,'properties/[id]').GET(request(`/properties/${pid}`,null),context(pid))).json();assert.notEqual(anonymous.property?.ownerEmail,'owner@test.invalid');
+ const anonymous=await route(app,'properties/[id]').GET(request(`/properties/${pid}`,null),context(pid));assert.equal(anonymous.status,404);const publicList=await(await route(app,'properties').GET(request('/properties'))).json();assert.equal((publicList.properties||[]).some(row=>row.id===pid),false);
  assert.equal(Object.values(app.state.tenants).find(row=>row.propertyId===pid).ownerUID||'','');
  const upload=request('/upload/property-image','owner','POST',{filename:'home.png',contentType:'image/png',size:100,propertyId:pid,internal:false});upload.headers.set('Origin','https://prop-bank.vercel.app');
- assert.equal((await route(app,'upload/property-image').POST(upload)).status,403);
+ assert.equal((await route(app,'upload/property-image').POST(upload)).status,200);
  const assetId='11111111-1111-4111-8111-111111111111';
  app.state.documents.Private={id:'Private',propertyId:pid,userUID:'tenant',fileUrl:`/api/media/${assetId}`,documentType:'Agreement'};
  app.state.storage_objects={[assetId]:{id:assetId,bucket:'propbank-private-test',key:`managed/${assetId}`,uploadedBy:'tenant',propertyId:pid,filename:'agreement.pdf',contentType:'application/pdf',size:3,status:'attached',privateOnly:true,bindings:[{collection:'documents',id:'Private',propertyId:pid,field:'fileUrl'}]}};
- assert.equal((await route(app,'media/[id]').GET(request(`/media/${assetId}`,'owner'),context(assetId))).status,403);
+ // Isolated fixture has no R2 object; reaching provider failure proves the Owner passed media authorization.
+ assert.equal((await route(app,'media/[id]').GET(request(`/media/${assetId}`,'owner'),context(assetId))).status,502);
  assert.equal((await approval(app,pid)).status,200);assert.equal(app.state.properties[pid].ownershipVerification,'verified');
  assert.equal(app.state.properties[pid].ownerUID,'owner');assert.equal(app.state.relationship_links[claim.id].status,'linked');
  const conflicting=fresh();prove(conflicting,'owner',OWNER_PHONE);const conflictId=await tenantFirst(conflicting,{reportedOwner:{...intake.reportedOwner,...details}}),conflict=claims(conflicting)[0];
@@ -53,9 +117,72 @@ test('verified reported Owner can accept connection without gaining ownership be
  assert.equal((await action(conflicting,'owner','accept_owner_connection',conflict.id)).status,409);assert.equal(conflicting.state.properties[conflictId].ownerUID,'');
  const rejected=fresh();prove(rejected,'owner',OWNER_PHONE);const rejectedPid=await tenantFirst(rejected,{reportedOwner:{...intake.reportedOwner,...details}}),rejectedClaim=claims(rejected)[0];
  assert.equal((await action(rejected,'owner','reject',rejectedClaim.id)).status,200);assert.equal(rejected.state.properties[rejectedPid].ownerUID,'');assert.equal(rejected.state.relationship_links[rejectedClaim.id].status,'rejected');
+ rejected.state.properties[rejectedPid].ownerName='Stale reported name';rejected.state.properties[rejectedPid].ownerEmail='stale@example.invalid';
+ const rejectedDetail=await(await route(rejected,'properties/[id]').GET(request(`/properties/${rejectedPid}`,'tenant'),context(rejectedPid))).json();assert.equal(rejectedDetail.property.ownerName,'');assert.equal(rejectedDetail.property.ownerEmail,'');
+ assert.equal((await route(rejected,'properties/[id]').PUT(request(`/properties/${rejectedPid}`,'owner','PUT',{description:'Unauthorized'}),context(rejectedPid))).status,403);
 });
 
-test('Admin rejection and reconsideration preserve accepted connection without ownership access',async()=>{
+test('Owner-created property keeps its authorized Owner Information',async()=>{
+ const app=fresh();owned(app);
+ const response=await route(app,'properties/[id]').GET(request('/properties/P','owner'),context('P'));
+ assert.equal(response.status,200);const property=(await response.json()).property;
+ assert.equal(property.ownerName,'Owner');assert.equal(property.ownerEmail,'owner@test.invalid');
+});
+
+test('Owner Information shows a clean fallback when contact details are unavailable',()=>{
+ const source=fs.readFileSync('src/features/properties/PropertyDetails.tsx','utf8');
+ assert.match(source,/property\.ownerName\?\.trim\(\) \|\| 'Not available'/);
+ assert.match(source,/property\.ownerEmail\?\.trim\(\) \|\| 'Not available'/);
+});
+
+test('revoked or conflicting Owner invitations cannot grant management',async()=>{
+ const revoked=fresh();prove(revoked,'owner',OWNER_PHONE);
+ const pid=await tenantFirst(revoked,{reportedOwner:{...intake.reportedOwner,email:'owner@test.invalid'}}),claim=claims(revoked)[0];
+ revoked.state.relationship_links[claim.id].status='revoked';
+ assert.equal((await action(revoked,'owner','accept_owner_connection',claim.id)).status,409);
+ assert.equal((await route(revoked,'properties/[id]').PUT(request(`/properties/${pid}`,'owner','PUT',{description:'Unauthorized'}),context(pid))).status,403);
+ const conflict=fresh();prove(conflict,'owner',OWNER_PHONE);
+ const conflictPid=await tenantFirst(conflict,{reportedOwner:{...intake.reportedOwner,email:'owner@test.invalid'}}),pending=claims(conflict)[0];
+ conflict.state.relationship_links['other-linked']={...pending,id:'other-linked',status:'linked',candidateUID:'other',confirmedByUID:'other'};
+ assert.equal((await action(conflict,'owner','accept_owner_connection',pending.id)).status,409);
+ assert.equal(conflict.state.properties[conflictPid].connectedOwnerUID||'','');
+});
+
+test('ownership transfer removes previous connected Owner management without changing public visibility',async()=>{
+ const app=fresh();prove(app,'owner',OWNER_PHONE);
+ const pid=await tenantFirst(app,{reportedOwner:{...intake.reportedOwner,email:'owner@test.invalid'}}),claim=claims(app)[0];
+ assert.equal((await action(app,'owner','accept_owner_connection',claim.id)).status,200);
+ app.state.properties[pid].ownerUID='other';app.state.properties[pid].ownershipVerification='verified';
+ assert.equal((await action(app,'owner','accept_owner_connection',claim.id)).status,409);
+ assert.equal((await route(app,'properties/[id]').PUT(request(`/properties/${pid}`,'owner','PUT',{description:'Stale Owner'}),context(pid))).status,403);
+ const listed=await(await route(app,'properties').GET(request('/properties?ownerUID=owner','owner'))).json();assert.equal((listed.properties||[]).some(row=>row.id===pid),false);
+ assert.equal((await route(app,'properties').GET(request('/properties'))).status,200);
+});
+
+test('accepted Owner can manage a replacement tenancy without documentary listing approval',async()=>{
+ const app=fresh();prove(app,'owner',OWNER_PHONE);
+ const pid=await tenantFirst(app,{reportedOwner:{...intake.reportedOwner,email:'owner@test.invalid'}}),claim=claims(app)[0];
+ assert.equal((await action(app,'owner','accept_owner_connection',claim.id)).status,200);
+ const previous=Object.values(app.state.tenants).find(row=>row.propertyId===pid);
+ previous.isActive=false;app.state.properties[pid].tenants=app.state.properties[pid].tenants.map(row=>({...row,isActive:false}));app.state.properties[pid].rentalStatus='available';
+ const response=await route(app,'tenants').POST(request('/tenants','owner','POST',{propertyId:pid,ownerUID:'owner',tenants:[{firstName:'Next',lastName:'Tenant',email:'next@test.invalid',phone:'9123456785',monthlyRent:'25000',securityDeposit:'0'}]}));
+ assert.equal(response.status,200,await response.clone().text());
+ const added=Object.values(app.state.tenants).find(row=>row.propertyId===pid&&row.id!==previous.id);assert.ok(added);assert.equal(added.ownerUID,'');
+ assert.equal(app.state.properties[pid].moderationStatus,'private_management');
+});
+
+test('accepted Owner can request agreement renewal consent for the linked tenancy',async()=>{
+ const app=fresh();prove(app,'owner',OWNER_PHONE);
+ const pid=await tenantFirst(app,{reportedOwner:{...intake.reportedOwner,email:'owner@test.invalid'}}),claim=claims(app)[0];
+ assert.equal((await action(app,'owner','accept_owner_connection',claim.id)).status,200);
+ app.state.properties[pid].agreementStatus='active';
+ const response=await route(app,'agreements/request-renewal').POST(request('/agreements/request-renewal','owner','POST',{propertyId:pid,action:'request-consent'}));
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(app.state.properties[pid].agreementRequest.ownerUID,'owner');
+ assert.equal(app.state.properties[pid].agreementRequest.counterpartUID,'tenant');
+});
+
+test('Admin documentary decisions do not remove accepted private management',async()=>{
  const app=fresh();prove(app,'owner',OWNER_PHONE);
  const pid=await tenantFirst(app,{reportedOwner:{...intake.reportedOwner,email:'owner@test.invalid'}}),claim=claims(app)[0];
  assert.equal((await action(app,'owner','accept_owner_connection',claim.id)).status,200);
@@ -76,7 +203,7 @@ assert.equal(app.state.relationship_links[claim.id].status,'linked');
  app.state.properties[pid].ownershipVerification='rejected';
  assert.equal((await decision('reconsider',1)).status,200);
  assert.equal(app.state.properties[pid].ownerUID,'');assert.equal(app.state.properties[pid].ownershipVerification,'pending');assert.equal(app.state.relationship_links[claim.id].status,'linked');assert.equal(app.state.relationship_links[claim.id].confirmedByUID,'owner');
- assert.equal((await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'owner'),context(pid))).status,404);
+ const acceptedPreview=await route(app,'properties/[id]').GET(request(`/properties/${pid}`,'owner'),context(pid));assert.equal(acceptedPreview.status,200);assert.equal((await acceptedPreview.json()).property.userRole,'owner');
  app.state.documents.D={id:'D',propertyId:pid};
  assert.equal((await decision('approve',2,{ownerUID:'owner',evidenceDocumentId:'D',reviewNote:'Evidence reviewed'})).status,200);
  assert.equal(app.state.properties[pid].ownerUID,'owner');assert.equal(app.state.relationship_links[claim.id].status,'linked');

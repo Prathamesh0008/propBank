@@ -14,6 +14,9 @@ interface Property {
   submittedByUID?:string;
   ownershipVerification?:string;
 ownerConnectionStatus?:'connected';
+  adminOwnerConnectionStatus?:string;
+  adminOccupancy?:string;
+  adminTenants?:Array<{id:string;userUID:string;name:string;email:string;phone:string;isActive:boolean;linkConfirmationRequired:boolean;monthlyRent?:string;leaseStartDate?:string;leaseEndDate?:string;paymentDueDate?:string}>;
   ownershipVerificationVersion?:number;
   ownershipVerificationReason?:string;
   ownershipVerificationHistory?:Array<{action:string;actorUID:string;at:string;reason:string}>;
@@ -326,9 +329,12 @@ class PropertyService {
     }
   );
 
-  const data: PropertiesResponse = await response.json();
+  const data: PropertiesResponse & {code?:string;message?:string} = await response.json();
 
-  if (!data.success) {
+  if (response.status===503 && data.code==='FIRESTORE_RESOURCE_EXHAUSTED') {
+    throw Object.assign(new Error('Property search is temporarily unavailable because the database reached a service limit. Please try again later.'),{publicMessage:true});
+  }
+  if (!response.ok || !data.success) {
     throw new Error('Failed to search properties');
   }
 

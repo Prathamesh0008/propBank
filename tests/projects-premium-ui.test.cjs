@@ -32,7 +32,7 @@ test('listing presents only matched Mixed-Use configuration prices with both con
  assert.match(html,/<h1>New Projects<\/h1>/);assert.match(html,/50,00,000/);assert.match(html,/60,00,000/);assert.doesNotMatch(html,/30,00,000/);assert.match(html,/View Details/);assert.match(html,/\/projects\/project-one#project-enquiry/);assert.match(html,/REG-ONE/);assert.doesNotMatch(html,/Recorded exemption|unreviewed-brochure|private-evidence/);
 });
 test('essential search controls stay visible and advanced filters remain disclosed',()=>{
- const html=listing().html();assert.match(html,/data-demo-autofill="off"/);assert.match(html,/Project or location/);assert.match(html,/Budget up to/);assert.match(html,/<details[^>]*><summary>More filters/);assert.match(html,/Minimum carpet area/);assert.match(html,/Sort by/);assert.match(html,/No projects available right now/);
+ const html=listing().html();assert.match(html,/data-demo-autofill="off"/);assert.match(html,/Project or location/);assert.match(html,/<label>Starting Price<select/);assert.match(html,/<label>Ending Price<select/);assert.match(html,/<details[^>]*><summary>[\s\S]*?More filters<\/summary>/);assert.match(html,/Minimum carpet area/);assert.match(html,/Sort by/);assert.match(html,/No projects available right now/);
 });
 test('loading, incomplete scans and sorting errors are explicit without invented result counts',()=>{
  assert.match(listing([],{5:true}).html(),/role="status"/);assert.match(listing([],{3:true}).html(),/Continue to check more projects/);

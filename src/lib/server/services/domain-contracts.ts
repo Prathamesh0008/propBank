@@ -2,7 +2,7 @@ import 'server-only';
 import { Timestamp, type Query } from 'firebase-admin/firestore';
 import { COLLECTIONS, getDatabase } from '../firestore';
 import { AccessError, requireUser, type AuthenticatedUser } from '../auth';
-import { requirePropertyMember } from '../permissions';
+import { authorizedOwnerUID, requirePropertyMember } from '../permissions';
 import { model, isRecord, stringValue, type RecordData } from './contracts';
 import { getProperty } from './properties';
 
@@ -94,11 +94,11 @@ export async function identity(request:Request,queryFallback=false):Promise<Auth
 export async function propertyMember(user:AuthenticatedUser,id:string) {
   const property=await getProperty(id);
   if(!property) return null;
-  if(property.listingType==='manage'&&user.role!=='admin'&&property.ownerUID!==user.uid)throw new AccessError(403,'Owner access required');
+  if(property.listingType==='manage'&&user.role!=='admin'&&authorizedOwnerUID(property)!==user.uid)throw new AccessError(403,'Owner access required');
   // Reuse existing permissions, including Go's historical root tenant fields.
   const tenants=Array.isArray(property.tenants)?property.tenants:[];
   const legacy={email:stringValue(property.tenantEmail),isActive:property.rentalStatus==='rented'};
-  requirePropertyMember(user,{ownerUID:stringValue(property.ownerUID),createdAs:stringValue(property.createdAs),ownershipVerification:stringValue(property.ownershipVerification),tenants:(tenants.length?tenants:[legacy]) as Parameters<typeof requirePropertyMember>[1]['tenants']});
+  requirePropertyMember(user,{ownerUID:stringValue(property.ownerUID),createdAs:stringValue(property.createdAs),ownershipVerification:stringValue(property.ownershipVerification),connectedOwnerUID:stringValue(property.connectedOwnerUID),connectedOwnerAt:property.connectedOwnerAt,submittedByUID:stringValue(property.submittedByUID),relationshipHistory:Array.isArray(property.relationshipHistory)?property.relationshipHistory:[],tenants:(tenants.length?tenants:[legacy]) as Parameters<typeof requirePropertyMember>[1]['tenants']});
   return property;
 }
 export const collections=COLLECTIONS;

@@ -6,7 +6,7 @@ import {assertPersonalAddressKeys} from '@/lib/personal-address';
 import {resolvePropertyAddress} from '@/lib/property-address';
 import {stagePropertyActivity} from './property-activity';
 import {sameRentSchedule,rentContract} from '@/lib/rent-resolution';
-import {documentPage,pageOptions,memberPropertyPage} from '../query-pages';
+import {acceptedOwnerConnection,documentPage,pageOptions,memberPropertyPage} from '../query-pages';
 import {stagePropertyParticipantEvents} from './property-effects';
 import {dispatchNotificationIntents} from './transactional-email';
 import {guardRentFields,reconcileRentTerms,rentProtectedFields} from './rent-terms';
@@ -27,7 +27,7 @@ import { COLLECTIONS, SITE_SETTINGS_DOCUMENT, getDatabase } from '../firestore';
 import { authorizedOwnerUID, requireOwnerOrAdmin, requireSelfOrAdmin, isPropertyTenant } from '../permissions';
 import { ApiError, jsonResponse } from '../http';
 import { projections } from './go-contracts';
-import { model, storeModel, propertyReadValues, propertyResponse, publicPropertyResponse, ownerReviewFields, isRecord, stringValue as s, type RecordData } from './contracts';
+import { model, storeModel, propertyReadValues, propertyResponse, publicPropertyResponse, ownerReviewFields, wireValue, isRecord, stringValue as s, type RecordData } from './contracts';
 import { schemas } from './go-contracts';
 import { getUser } from './users';
 import { getFirebaseAdminAuth } from '../firebase-admin';
@@ -37,7 +37,7 @@ import {readObject} from './domain-contracts';
 import { propertyNotificationEvents, bestEffort, propertyCreatedEffects, propertyUpdatedEffects } from './property-effects';
 import {propertyChangeSummary,propertyChangesText} from './property-change-summary';
 import { prepareLink, stageLinks, validContact, throttleRelationshipAction, connectionAccountMatches, LINK_COLLECTION } from './relationship-links';
-import {currentConnectionState} from '@/lib/relationship-link-state';
+import {connectionTime,currentConnectionState} from '@/lib/relationship-link-state';
 import {adminOwnerContact,type AdminOwnerContact} from '@/lib/admin-property-intake';
 import {activeFurnishedItems,supportsFurnishedChecklist} from '@/lib/property-furnishing';
 
@@ -47,7 +47,7 @@ const propertyError=(message:string,status:number)=>jsonResponse({success:false,
 
 const properties = () => getDatabase().collection(COLLECTIONS.properties);
 function requirePropertyEditor(user:Awaited<ReturnType<typeof requireUser>>,property:RecordData) {
-  if(property.listingType==='manage'&&user.role!=='admin'&&property.ownerUID!==user.uid)throw new AccessError(403,'Owner access required');
+  if(property.listingType==='manage'&&user.role!=='admin'&&authorizedOwnerUID(property)!==user.uid)throw new AccessError(403,'Owner access required');
   if(user.role==='agent'&&property.submittedByUID===user.uid)return;
   requireOwnerOrAdmin(user,property);
 }
@@ -101,6 +101,7 @@ export async function listProperties(request:Request) {
     const page=await memberPropertyPage(target,params.get('cursor')||'');
 const rows = await Promise.all(
   page.properties.map(async p => {
+    if(await acceptedOwnerConnection(p,ownerUID))return {...propertyResponse(p,'normal','owner'),ownerUID,ownerConnectionStatus:'connected'};
     const role =
       p.ownerUID === ownerUID
         ? 'owner'
@@ -234,7 +235,7 @@ export async function listTenantProperties(request:Request) {
   }));
   return listResponse(rows,{nextCursor:page.nextCursor,coverageComplete:page.coverageComplete,legacyCompatibilityScan:true});
 }
-/** Tenant-only projection. An accepted connection is distinct from privileged ownerUID. */
+/** Resolve accepted Owner contact for authorized property readers only. */
 async function connectedOwnerDetails(
   property: RecordData
 ): Promise<RecordData> {
@@ -243,6 +244,7 @@ async function connectedOwnerDetails(
     property.ownerUID ||
     !property.id
   ) return {};
+  const unavailable={ownerName:'',ownerEmail:'',ownerPhone:''};
 
   const rows = await getDatabase()
     .collection(LINK_COLLECTION)
@@ -251,7 +253,7 @@ async function connectedOwnerDetails(
     .limit(51)
     .get();
 
-  if (rows.docs.length > 50) return {};
+  if (rows.docs.length > 50) return unavailable;
 
   const accepted = rows.docs
     .map(doc => doc.data())
@@ -267,7 +269,7 @@ async function connectedOwnerDetails(
       )
     );
 
-  if (accepted.length !== 1) return {};
+  if (accepted.length !== 1) return unavailable;
 
   const claim = accepted[0];
   const uid = s(claim.candidateUID);
@@ -280,16 +282,17 @@ async function connectedOwnerDetails(
   if (
     !profile.exists ||
     profile.data()?.isActive === false
-  ) return {};
+  ) return unavailable;
 
   try {
     const account = await getFirebaseAdminAuth().getUser(uid);
 
     if (!connectionAccountMatches(claim, account)) {
-      return {};
+      return unavailable;
     }
 
     return {
+      ...unavailable,
       ownerName:
         s(profile.data()?.name) ||
         s(account.displayName),
@@ -297,19 +300,42 @@ async function connectedOwnerDetails(
       ownerConnectionStatus: 'connected'
     };
   } catch {
-    return {};
+    return unavailable;
   }
+}
+async function adminRelationshipDetails(property:RecordData,id:string,tenancies:FirebaseFirestore.QueryDocumentSnapshot[],invitations:FirebaseFirestore.QueryDocumentSnapshot[]):Promise<RecordData>{
+  const links:RecordData[]=invitations.map(doc=>({...doc.data(),id:doc.id}));
+  const ownerLinks=links.filter(link=>link.relationship==='owner'&&link.propertyId===id&&link.createdByUID===property.submittedByUID);
+  const linked=ownerLinks.filter(link=>currentConnectionState(link)==='linked');
+  const accepted=property.createdAs==='tenant'&&linked.length===1&&linked[0].candidateUID===linked[0].confirmedByUID&&linked[0].candidateUID===property.connectedOwnerUID&&authorizedOwnerUID(property)===property.connectedOwnerUID;
+  const latest=ownerLinks.toSorted((a,b)=>(connectionTime(b.updatedAt||b.createdAt)||0)-(connectionTime(a.updatedAt||a.createdAt)||0))[0];
+  const ownerConnectionStatus=property.createdAs!=='tenant'?'':accepted?'Accepted':latest?.status==='revoked'||latest?.revokedAt?'Revoked':latest&&currentConnectionState(latest)==='rejected'?'Rejected':latest&&currentConnectionState(latest)==='expired'?'Expired':latest?'Awaiting Owner Response':'Not requested';
+  if(tenancies.length>50||invitations.length>100)return {adminOccupancy:'Unknown',adminTenants:[],adminOwnerConnectionStatus:ownerConnectionStatus};
+  const embedded=Array.isArray(property.tenants)?property.tenants:[];
+  const eligible=tenancies.filter(doc=>{const t=doc.data();if(t.propertyId!==id||t.isActive!==true||t.linkConfirmationRequired!==false||!s(t.userUID)||['pending','invited','requested','rejected','unconfirmed','terminated','expired','cancelled','revoked'].includes(s(t.status))||['terminated','expired','cancelled','revoked'].includes(s(t.agreementStatus)))return false;
+    if(property.ownerUID?t.ownerUID!==property.ownerUID:t.userUID!==property.submittedByUID||property.createdAs!=='tenant')return false;
+    return embedded.some((row:RecordData)=>row.id===doc.id&&row.userUID===t.userUID&&row.isActive===true&&row.linkConfirmationRequired===false);
+  });
+  const adminTenants=await Promise.all(eligible.map(async doc=>{const t=doc.data(),uid=s(t.userUID),row=embedded.find((entry:RecordData)=>entry.id===doc.id)||{};
+    const profile=await getDatabase().collection(COLLECTIONS.users).doc(uid).get();let account:Awaited<ReturnType<ReturnType<typeof getFirebaseAdminAuth>['getUser']>>|null=null;
+    try{account=await getFirebaseAdminAuth().getUser(uid);}catch{/* Keep missing account details unavailable. */}
+    const active=profile.exists&&profile.data()?.isActive!==false&&account&&!account.disabled;
+    return {id:doc.id,userUID:uid,isActive:true,linkConfirmationRequired:false,name:active?s(profile.data()?.name)||s(account.displayName)||s(t.name)||[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '):s(t.name)||[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '),email:active&&account.emailVerified?s(account.email):'',phone:active?s(account.phoneNumber)||s(profile.data()?.phoneNumber)||s(profile.data()?.phone)||s(t.phone)||s(row.phone):s(t.phone)||s(row.phone),monthlyRent:s(t.monthlyRent||row.monthlyRent),leaseStartDate:s(t.leaseStartDate||row.leaseStartDate),leaseEndDate:s(t.leaseEndDate||row.leaseEndDate),paymentDueDate:s(t.paymentDueDate||row.paymentDueDate)};
+  }));
+  const vacant=!eligible.length&&!tenancies.some(doc=>doc.data().isActive===true)&&!embedded.some((row:RecordData)=>row.isActive===true)&&property.rentalStatus==='available'&&property.isActive===true&&property.status!=='inactive';
+  return {adminOccupancy:eligible.length?'Occupied / Rented':vacant?'Vacant':'Unknown',adminTenants,adminOwnerConnectionStatus:ownerConnectionStatus};
 }
 export async function readProperty(request:Request,id:string) {
   const property=await getProperty(id);
   if(!property)return propertyError('Property not found',404);
   if(request.headers.has('authorization')) {
     const user=await requireUser(request);
+    if(await acceptedOwnerConnection({...property,id},user.uid))return jsonResponse({success:true,property:{...propertyResponse(property,'normal','owner'),...await connectedOwnerDetails({...property,id}),ownerUID:user.uid,ownerConnectionStatus:'connected'}});
     const tenants=Array.isArray(property.tenants)?property.tenants:[];
     const relationships={ownerUID:s(property.ownerUID),tenants:(tenants.length?tenants:[{email:s(property.tenantEmail),isActive:property.rentalStatus==='rented'}]) as Parameters<typeof isPropertyTenant>[1]['tenants']};
     const role=user.role==='admin'?'admin':user.uid===authorizedOwnerUID(property)?'owner':user.role==='agent'&&user.uid===property.submittedByUID?'agent':isPropertyTenant(user,relationships)?'tenant':'';
     if(property.listingType==='manage'&&!['owner','admin'].includes(role))throw new AccessError(403,'Owner access required');
-    if(role){const response=propertyResponse(property,'normal',role);if(role==='tenant')Object.assign(response,await connectedOwnerDetails(property));if(['owner','admin'].includes(role)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();response.hasActiveTenancy=records.docs.length>50||propertyHasActiveTenancy(property,records.docs.map(d=>d.data()));const invitations=await getDatabase().collection('relationship_links').where('propertyId','==',id).limit(101).get();response.tenantIntakeBlocked=tenantIntakeBlocked(property,records.docs.map(d=>d.data()),invitations.docs.map(d=>d.data()));}return jsonResponse({success:true,property:response});}
+    if(role){const response=propertyResponse(property,'normal',role);if(['tenant','admin'].includes(role))Object.assign(response,await connectedOwnerDetails(property));if(['owner','admin'].includes(role)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();response.hasActiveTenancy=records.docs.length>50||propertyHasActiveTenancy(property,records.docs.map(d=>d.data()));const invitations=await getDatabase().collection('relationship_links').where('propertyId','==',id).limit(101).get();response.tenantIntakeBlocked=tenantIntakeBlocked(property,records.docs.map(d=>d.data()),invitations.docs.map(d=>d.data()));if(role==='admin')Object.assign(response,await adminRelationshipDetails(property,id,records.docs,invitations.docs));}return jsonResponse({success:true,property:response});}
   }
   if(!available(property,property))return propertyError('Property not found',404);
   return jsonResponse({success:true,property:publicPropertyResponse(property)});
@@ -475,7 +501,7 @@ async function createPropertyRecord(request:Request,adminIntake=false) {
   property.createdAt=now;property.updatedAt=now;
   if(!tenantCreated&&user.role==='admin'&&user.uid!==s(req.ownerUID))Object.assign(property,{createdByUID:user.uid,adminCreatedForUID:s(req.ownerUID),relationshipHistory:[{action:'property_created_for_user',actorUID:user.uid,userUID:s(req.ownerUID),relationship:'owner',propertyId:id,at:now}]});
   if(!tenantCreated&&user.role==='agent')Object.assign(property,{submittedByUID:user.uid,submittingAgentUID:user.uid,submittingAgentName:s((await getUser(user.uid))?.name)});
-  Object.assign(property,{moderationStatus:'pending_review',moderationRevision:1,moderationSubmittedAt:now,moderationHistory:[{action:'submitted',actorUID:user.uid,at:now,revision:1}]});
+  Object.assign(property,tenantCreated?{moderationStatus:'private_management',moderationRevision:0,moderationHistory:[]}:{moderationStatus:'pending_review',moderationRevision:1,moderationSubmittedAt:now,moderationHistory:[{action:'submitted',actorUID:user.uid,at:now,revision:1}]});
   // Atomic create avoids overwriting a property on a race or infrastructure failure.
   const data={...storeModel('Property',property),...Object.fromEntries([...additiveFields,...addressFields].filter(key=>key in property).map(key=>[key,property[key]]))};
   if(property.nextAgreementDraft)data.nextAgreementDraft=property.nextAgreementDraft;
@@ -484,7 +510,7 @@ async function createPropertyRecord(request:Request,adminIntake=false) {
   for(const key of ['createdByUID','adminCreatedForUID','relationshipHistory','submittedByUID','submittingAgentUID','submittingAgentName'])if(key in property)data[key]=property[key];
   for(const key of moderationFields)if(key in property)data[key]=property[key];
   const notificationSubmitter=user.role==='agent'?(await getUser(user.uid)||owner):owner;
-  const events=propertyNotificationEvents(property,notificationSubmitter);
+  const events=tenantCreated?[]:propertyNotificationEvents(property,notificationSubmitter);
   const created=await writeProperty(id,data,user,true,{ref:submissionRef,events});
   if(!created){const receipt=await submissionRef.get(),saved=await getProperty(s(receipt.data()?.propertyId));return jsonResponse({success:true,message:'Property already submitted',property:propertyResponse(saved!,'create',tenantCreated?'tenant':'owner')});}
   property.tenants=data.tenants;
@@ -573,6 +599,7 @@ export async function updateProperty(request:Request,id:string) {
         const protectedNames=['ownerUID','propertyId','userUID','id','createdAt','linkConfirmationRequired','phoneE164','linkedAt','linkedByUID'];
         if(Object.keys(tenant).some(key=>protectedNames.some(field=>field.toLowerCase()===key.toLowerCase()&&field!==key)))return propertyError('Relationship field aliases cannot be changed',403);
         const previous=established.find(t=>t.id&&t.id===tenant.id);
+        if(previous?.connectedOwnerUID)tenant.connectedOwnerUID=previous.connectedOwnerUID;
         if(previous?.userUID) {
           if(tenant.userUID&&tenant.userUID!==previous.userUID)return propertyError('Established tenant identities cannot be reassigned',403);
           tenant.userUID=previous.userUID;

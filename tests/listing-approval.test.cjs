@@ -69,10 +69,11 @@ test('archival and restoration preserve approval and do not bypass pending moder
  assert.equal((await patch(app,p.id,'other',{status:'active'})).status,403);
 });
 
-test('tenant supplied records remain private and also support admin review',async()=>{
+test('tenant supplied records remain private without an automatic listing approval task',async()=>{
  const app=setup();const response=await route(app,'properties').POST(request('/properties','tenant','POST',{createdAs:'tenant',propertyTitle:'Private tenancy',propertyType:'residential',structure:'Apartment',configuration:'2 BHK',location:'Private address',reportedOwner:{personName:'Reported owner',phone:'9123456781'},monthlyRent:'20000',paymentDueDate:'5',agreementPeriod:'12 months',agreementStartDate:'2026-01-01',agreementEndDate:'2027-01-01'}));assert.equal(response.status,200,await response.clone().text());const p=(await response.json()).property;
- assert.equal(p.ownershipVerification,'pending');assert.equal(app.state.properties[p.id].moderationStatus,'pending_review');await hidden(app,p.id);
- assert.equal((await decision(app,p.id,'approve')).status,200);await hidden(app,p.id);
+ assert.equal(p.ownershipVerification,'pending');assert.equal(app.state.properties[p.id].moderationStatus,'private_management');await hidden(app,p.id);
+ assert.equal((await decision(app,p.id,'approve')).status,409);await hidden(app,p.id);
+ const notices=Object.values(app.state.admin_notifications||{}).filter(row=>row.propertyId===p.id);assert.equal(notices.length,1);assert.equal(notices[0].title,'Tenant Property Added');assert.equal(notices[0].ownerConnectionStatus,'Awaiting Owner Response');
 });
 
 test('pending listing photos cannot be downloaded anonymously and approval publishes only the cover',async()=>{
@@ -105,9 +106,9 @@ test('submission atomically queues both emails and concurrent resubmission dedup
  assert.ok(rows.some(row=>row.recipientEmail==='admin@test.invalid'&&row.text.includes('/admin?tab=properties&propertyId=')&&row.text.includes('owner@test.invalid')));
  const adminEmail=rows.find(row=>row.recipientRole==='admin');
  assert.equal(adminEmail.subject,'PropBank \u2013 New Property Submitted for Review');
- for(const value of ['Review Home',first.id,'Address: Isolated address','Submitted by: Owner','Customer email: owner@test.invalid','Status: Pending review','Submitted:','https://propbank.test/admin?tab=properties&propertyId='+first.id])assert.ok(adminEmail.text.includes(value),value);
+ for(const value of ['Review Home',first.id,'Address: Isolated address','Submitted by: Owner','Customer email: owner@test.invalid','Status: Pending review','https://propbank.test/admin?tab=properties&propertyId='+first.id])assert.ok(adminEmail.text.includes(value),value);
  assert.match(adminEmail.html,/Review property/);
- assert.equal(rows.find(row=>row.recipientRole==='owner').subject,'Property submitted - Pending Review');
+ assert.equal(rows.find(row=>row.recipientRole==='owner').subject,'Property Submitted for Review — Review Home');
  await app.flush();assert.equal(app.emails.length,2);assert.ok(Object.values(app.state.email_deliveries).every(row=>row.status==='sent'));
  await submit(app);await app.flush();assert.equal(app.emails.length,2);
  const adminList=await(await route(app,'properties').GET(request('/properties?admin=true','admin'))).json();assert.ok(adminList.properties.some(p=>p.id===first.id&&p.moderationStatus==='pending_review'));

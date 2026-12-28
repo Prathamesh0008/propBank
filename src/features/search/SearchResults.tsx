@@ -8,6 +8,7 @@ import {
 } from '@/lib/property-search-price';
 
 import { propertyPricing } from '@/lib/property-presentation';
+import { BHK_OPTIONS } from '@/lib/property-bhk';
 import { PROPERTY_STRUCTURES } from '@/lib/property-category';
 import { formatPropertyAddress } from "@/lib/property-address";
 
@@ -90,6 +91,11 @@ const SearchResults = () => {
 
   const [filters, setFilters] =
     useState<DiscoveryFilters>(initial);
+
+  const [customMin, setCustomMin] = useState(false);
+  const [customMax, setCustomMax] = useState(false);
+  const [minDraft, setMinDraft] = useState('');
+  const [maxDraft, setMaxDraft] = useState('');
 
   const [error, setError] = useState('');
   const [failedAppend, setFailedAppend] = useState(false);
@@ -210,10 +216,12 @@ const SearchResults = () => {
           ])
         )
       );
-    } catch {
+    } catch (caught) {
       if (generation === searchGeneration.current) {
         setError(
-          'Properties could not be loaded. Please try again.'
+          caught instanceof Error && 'publicMessage' in caught && caught.publicMessage === true
+            ? caught.message
+            : 'Properties could not be loaded. Please try again.'
         );
 
         if (!append) {
@@ -234,6 +242,10 @@ const SearchResults = () => {
     );
 
     setFilters(selection);
+    setCustomMin(false);
+    setCustomMax(false);
+    setMinDraft('');
+    setMaxDraft('');
 
     const key = discoveryParams({
       ...selection,
@@ -311,6 +323,10 @@ const SearchResults = () => {
   };
 
   const handleTypeChange = (type: 'buy' | 'rent') => {
+    setCustomMin(false);
+    setCustomMax(false);
+    setMinDraft('');
+    setMaxDraft('');
     const selection: DiscoveryFilters = {
       ...filters,
       type,
@@ -325,6 +341,10 @@ const SearchResults = () => {
   };
 
   const clearFilters = () => {
+    setCustomMin(false);
+    setCustomMax(false);
+    setMinDraft('');
+    setMaxDraft('');
     const selection = readDiscoveryFilters(
       new URLSearchParams({
         type: filters.type,
@@ -366,6 +386,7 @@ const SearchResults = () => {
   const showStructure =
     selectedCategory === 'commercial' ||
     selectedCategory === 'industrial';
+  const showBhk = selectedCategory === 'residential';
 
   const structureOptions =
     selectedCategory === 'commercial' ||
@@ -609,7 +630,7 @@ const SearchResults = () => {
           <form
             data-demo-autofill="off"
             onSubmit={handleSearch}
-            className={styles.searchForm}
+            className={`${styles.searchForm} ${showBhk || showStructure ? styles.searchFormWithDetail : ''}`}
           >
 
             {/* Location */}
@@ -672,84 +693,62 @@ const SearchResults = () => {
                 ))}
               </select>
 
-              {/* Commercial and Industrial Structure */}
-              {showStructure && (
-                <select
-                  aria-label="Property structure"
-                  value={filters.structure || ''}
-                  onChange={event =>
-                    updateFilter(
-                      'structure',
-                      event.target.value
-                    )
-                  }
-                >
-                  <option value="">
-                    Any Type
-                  </option>
-
-                  {structureOptions.map(structure => (
-                    <option
-                      key={structure}
-                      value={structure}
-                    >
-                      {structure}
-                    </option>
-                  ))}
-                </select>
-              )}
             </label>
 
-            {/* Starting Price */}
-            <label className={styles.selectField}>
-              {searchType === 'rent'
-                ? 'Starting Monthly Rent'
-                : 'Starting Price'}
-
-              <select
-                aria-label={
-                  searchType === 'rent'
-                    ? 'Starting Monthly Rent'
-                    : 'Starting Price'
-                }
-                value={filters.min}
-                onChange={event =>
-                  setFilters(previous => ({
-                    ...previous,
-                    min: Number(event.target.value),
-                    max: 0,
-maxSet: false,
-                  }))
-                }
-              >
-                <option value={0}>
-                  {searchType === 'rent'
-                    ? 'Any Rent'
-                    : 'Any Price'}
-                </option>
-
-                {filters.min > 0 &&
-                  !(
-                    searchType === 'rent'
-                      ? rentalPricePresets
-                      : purchasePricePresets
-                  ).includes(filters.min) && (
-                    <option value={filters.min}>
-                      {formatSearchPrice(filters.min)}
-                    </option>
-                  )}
-
-                {(
-                  searchType === 'rent'
-                    ? rentalPricePresets
-                    : purchasePricePresets
-                ).map(value => (
-                  <option key={value} value={value}>
-                    {pricePresetLabel(value)}
-                  </option>
-                ))}
+            {showBhk && <label className={styles.selectField}>
+              BHK
+              <select aria-label="BHK" value={filters.bhk || ''} onChange={event => updateFilter('bhk', event.target.value)}>
+                <option value="">Any BHK</option>
+                {BHK_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
-            </label>
+            </label>}
+
+            {showStructure && <label className={styles.selectField}>
+              Structure
+              <select aria-label="Property structure" value={filters.structure || ''} onChange={event => updateFilter('structure', event.target.value)}>
+                <option value="">Any Type</option>
+                {structureOptions.map(structure => <option key={structure} value={structure}>{structure}</option>)}
+              </select>
+            </label>}
+
+            {/* Price range */}
+            {(['min', 'max'] as const).map(bound => {
+              const isMin = bound === 'min';
+              const presets = searchType === 'rent' ? rentalPricePresets : purchasePricePresets;
+              const custom = isMin ? customMin : customMax;
+              const draft = isMin ? minDraft : maxDraft;
+              const setCustom = isMin ? setCustomMin : setCustomMax;
+              const setDraft = isMin ? setMinDraft : setMaxDraft;
+              const amount = filters[bound];
+              const hasMax = filters.maxSet ?? filters.max > 0;
+              const label = `${isMin ? 'Starting' : 'Ending'} ${searchType === 'rent' ? 'Monthly Rent' : 'Price'}`;
+              const value = custom ? 'custom' : !isMin && !hasMax ? '' : String(amount);
+              const updateAmount = (raw: string) => {
+                const clean = raw.trim();
+                const valid = /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(clean);
+                const next = clean === '' ? 0 : valid ? Number(clean) : NaN;
+                setFilters(previous => ({ ...previous, [bound]: next,
+                  ...(!isMin ? { maxSet: clean !== '' } : {}) }));
+              };
+              return <div key={bound} className={styles.selectField}>
+                <label htmlFor={`discovery-price-${bound}`}>{label}</label>
+                <select id={`discovery-price-${bound}`} value={value} onChange={event => {
+                  const raw = event.target.value;
+                  setCustom(raw === 'custom');
+                  if (raw === 'custom') {
+                    const initialDraft = Number.isFinite(amount) && (isMin ? amount > 0 : hasMax) ? String(amount) : '';
+                    setDraft(initialDraft);
+                    updateAmount(initialDraft);
+                  } else { setDraft(''); updateAmount(raw); }
+                }}>
+                  <option value={isMin ? '0' : ''}>{isMin ? searchType === 'rent' ? 'Any Rent' : 'Any Price' : 'No Limit'}</option>
+                  {!custom && Number.isFinite(amount) && (isMin ? amount > 0 : hasMax) && !presets.includes(amount) && <option value={amount}>{formatSearchPrice(amount)}</option>}
+                  {presets.map(price => <option key={price} value={price}>{pricePresetLabel(price)}</option>)}
+                  <option value="custom">Custom Amount</option>
+                </select>
+                {custom && <input className={styles.customPrice} aria-label={`Custom ${label} in INR`} inputMode="decimal" type="text" value={draft} placeholder="Amount (INR)" aria-invalid={!Number.isFinite(amount)} onChange={event => { setDraft(event.target.value); updateAmount(event.target.value); }} />}
+              </div>;
+            })}
 
             {/* Search Button */}
             <button
@@ -991,6 +990,10 @@ maxSet: false,
                     sort: event.target.value,
                   };
 
+                  setCustomMin(false);
+                  setCustomMax(false);
+                  setMinDraft('');
+                  setMaxDraft('');
                   setFilters(selection);
 
                   setSearchParams(

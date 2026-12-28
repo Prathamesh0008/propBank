@@ -38,18 +38,19 @@ export async function stagePropertyActivity(tx:FirebaseFirestore.Transaction,use
   const listingAgent=user.role==='agent'&&property.submittedByUID===user.uid&&property.listingType!=='manage'&&event.eventType==='property.updated'&&event.type==='property_update'&&event.tenantScope==='none';
   if(!listingAgent)requirePropertyMember(user,property);
   const db=getDatabase(),now=new Date();
+  const managementOwnerUID=authorizedOwnerUID(property);
   const ownerOrAdmin=user.role==='admin'||user.uid===authorizedOwnerUID(property)||listingAgent;
   const tenants=ownerOrAdmin&&(event.tenantScope==='none'||property.listingType==='manage'||event.document&&privateLeaseEvidence(event.document,property))?[]:await activePropertyTenants(tx,property);
   if(!listingAgent&&user.role!=='admin'&&user.uid!==authorizedOwnerUID(property)&&(property.listingType==='manage'||!tenants.some(t=>t.userUID===user.uid)))throw new AccessError(403,'An active confirmed tenancy is required');
   const eligible=property.listingType==='manage'||event.tenantScope==='none'||event.document&&privateLeaseEvidence(event.document,property)?[]:
     tenants.filter(t=>(!event.document?.sharingScope||event.document.sharingScope==='property'||event.document.sharingScope==='tenancy'&&t.id===event.document.tenancyId)&&(event.tenantScope!=='requester'||t.userUID===user.uid)&&(!event.tenantUIDs||event.tenantUIDs.includes(s(t.userUID))));
-  const recipients=Array.from(new Set([...(event.notifyOwner===false||['private','admin'].includes(s(event.document?.sharingScope))?[]:[s(property.ownerUID)]),...eligible.map(t=>s(t.userUID))])).filter(uid=>uid&&uid!==user.uid)
-    .map(uid=>({uid,role:uid===property.ownerUID?'owner':'tenant',name:uid===property.ownerUID?s(property.ownerName):(()=>{const t=eligible.find(t=>t.userUID===uid);return t?[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '):'';})()}));
+  const recipients=Array.from(new Set([...(event.notifyOwner===false||['private','admin'].includes(s(event.document?.sharingScope))?[]:[s(managementOwnerUID)]),...eligible.map(t=>s(t.userUID))])).filter(uid=>uid&&uid!==user.uid)
+    .map(uid=>({uid,role:uid===managementOwnerUID?'owner':'tenant',name:uid===managementOwnerUID?s(property.ownerName):(()=>{const t=eligible.find(t=>t.userUID===uid);return t?[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '):'';})()}));
   const propertyName=[s(property.buildingName)||s(property.title)||'Property',s(property.unitNumber)].filter(Boolean).join(' — ');
   const address=formatPropertyAddress(property)||'Address not recorded';
   const actorName=s(user.profile?.name)||'Authorized account';
-  const role=user.role==='admin'?'Administrator':user.uid===property.ownerUID?'Owner':listingAgent?'Submitting agent':'Tenant';
-  const requesterUID=s(event.requester?.uid)||user.uid,requesterName=s(event.requester?.name)||actorName,requesterRole=requesterUID===property.ownerUID?'Owner':tenants.some(t=>t.userUID===requesterUID)?'Tenant':requesterUID===user.uid?role:'Registered user';
+  const role=user.role==='admin'?'Administrator':user.uid===managementOwnerUID?'Owner':listingAgent?'Submitting agent':'Tenant';
+  const requesterUID=s(event.requester?.uid)||user.uid,requesterName=s(event.requester?.name)||actorName,requesterRole=requesterUID===managementOwnerUID?'Owner':tenants.some(t=>t.userUID===requesterUID)?'Tenant':requesterUID===user.uid?role:'Registered user';
   const message=event.changeSummary!==undefined?`Property reference: ${s(property.id)}\nUpdated by: ${actorName}\nStatus: ${event.status.replaceAll('_',' ')}\nChanges made:\n${event.changeSummary}`:`${event.title}. Property: ${propertyName}. Address: ${address}. Requested by: ${requesterName} (${requesterRole}).${requesterUID!==user.uid?` Submitted by: ${actorName} (${role}).`:''} ${event.details}. Status: ${event.status.replaceAll('_',' ')}. ${formatDisplayDateTime(now)}.`;
   const eventId=`property360:${event.eventType}:${event.id}`;
   const participant=recipients.length?await stageUserEvent(tx,{actorUID:user.uid,propertyActivity:true,eventType:event.eventType,eventId,
@@ -63,7 +64,7 @@ export async function stagePropertyActivity(tx:FirebaseFirestore.Transaction,use
   return {ids:[participant.id,admin.id].filter(Boolean),write:()=>{
     participant.write();admin.write();
     if(!existing.exists)tx.create(ref,{...event.adminDetails,id,type:event.type,eventType:event.eventType,title:event.title,message,
-      propertyId:property.id,propertyTitle:propertyName,propertyAddress:address,ownerId:s(property.ownerUID),userId:requesterUID,
+      propertyId:property.id,propertyTitle:propertyName,propertyAddress:address,ownerId:s(managementOwnerUID),userId:requesterUID,
       userName:requesterName,requesterRole,relatedId:event.recordId||event.id,recordId:event.recordId||event.id,status:event.status,actorUID:user.uid,eventId,
       participantUIDs:recipients.map(r=>r.uid),propertyActivity:true,lifecycle:true,destination:event.document?`/attach-documents/${encodeURIComponent(s(property.id))}?document=${encodeURIComponent(s(event.document.id))}`:`/admin?tab=${event.type==='service_request'?'service-requests':'properties'}&propertyId=${encodeURIComponent(s(property.id))}`,
       isRead:false,readByUIDs:[],emailDeliveryId:admin.deliveryIds[0]||'',emailStatus:process.env.ADMIN_EMAIL?'queued':'unconfigured',timestamp:now,createdAt:now,updatedAt:now});

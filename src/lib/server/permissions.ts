@@ -6,12 +6,22 @@ export interface PropertyRelationships {
   ownerUID?: string;
   createdAs?: string;
   ownershipVerification?: string;
+  connectedOwnerUID?: string;
+  connectedOwnerAt?: unknown;
+  submittedByUID?: string;
+  relationshipHistory?: Array<{action?: string; actorUID?: string}>;
   tenants?: Array<{ userUID?: string; email?: string; phone?: string; isActive?: boolean; linkConfirmationRequired?: boolean }>;
 }
 
-/** A tenant-reported owner is not an authorized owner until documentary review. */
+/** A verified owner or a server-recorded, accepted private-management connection. */
 export function authorizedOwnerUID(property: PropertyRelationships): string {
-  return property.createdAs === 'tenant' && property.ownershipVerification !== 'verified' ? '' : property.ownerUID || '';
+  if (property.createdAs !== 'tenant') return property.ownerUID || '';
+  if (property.ownerUID) return property.ownershipVerification === 'verified' ? property.ownerUID : '';
+  const uid=property.connectedOwnerUID;
+  if (!uid || !property.connectedOwnerAt || uid===property.submittedByUID) return '';
+  const history=property.relationshipHistory||[];
+  const last=history.filter(entry=>['owner_connection_accepted','owner_connection_revoked'].includes(entry.action||'')).at(-1);
+  return last?.action==='owner_connection_accepted'&&last.actorUID===uid ? uid : '';
 }
 
 export function requireAdmin(user: AuthenticatedUser) {

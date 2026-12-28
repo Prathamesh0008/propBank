@@ -71,3 +71,9 @@
 @media(prefers-reduced-motion:reduce) { .connectionExpanded:not([hidden]) { animation:none; } .connectionExpandToggle svg { transition:none; } }
 
 .connections .connectionSecondary { color:#0b1d39; background:#fffdfa; border-color:#dcd6ca; }
+.reauthPrompt { display:grid; gap:10px; margin-top:12px; padding:12px; border:1px solid #d3bd95; border-radius:8px; background:#faf6ee; }
+.reauthPrompt form,.reauthActions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.reauthPrompt label { font-size:13px; font-weight:600; }
+.reauthPrompt input { min-width:0; flex:1 1 180px; min-height:40px; padding:8px 10px; border:1px solid #dcd6ca; border-radius:7px; background:#fff; font:inherit; }
+.reauthPrompt input:focus-visible { outline:2px solid #c89432; outline-offset:2px; }
+.reauthPrompt [role='alert'] { color:#984338; }

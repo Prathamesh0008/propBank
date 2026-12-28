@@ -1174,13 +1174,13 @@ const PropertyDetails = () => {
                 <div className="space-y-2">
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">{property.ownerRole === "agent" ? "Agent Name" : "Owner Name"}</label>
-                    <p className="text-sm font-medium">{property.ownerName}</p>
+                    <p className="text-sm font-medium">{property.ownerName?.trim() || 'Not available'}</p>
                   </div>
                   {(currentUserRole === 'admin' || isOwner || isTenant) ? (
                     <div className="space-y-2">
                       <div>
                         <label className="text-xs font-medium text-muted-foreground">{property.ownerRole === "agent" ? "Agent Email" : "Owner Email"}</label>
-                        <p className="text-sm">{property.ownerEmail}</p>
+                        <p className="text-sm">{property.ownerEmail?.trim() || 'Not available'}</p>
                       </div>
                       {property.ownerPhone && (
                         <div>

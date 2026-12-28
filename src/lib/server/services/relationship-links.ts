@@ -61,7 +61,8 @@ function canPreviewCandidate(claim:RecordData,property:RecordData,tenant?:Record
  const embedded=entries(property.tenants).filter(row=>row.id===claim.tenantId);
  if(embedded.length!==1||embedded[0].isActive!==true||embedded[0].userUID||embedded[0].linkConfirmationRequired!==true)return false;
  const contact=claim.recipientEmailNormalized?normalizeEmailAddress(embedded[0].email)===claim.recipientEmailNormalized:indianMobile(embedded[0].phone)===claim.contactE164;
- return contact&&(claim.adminIntake===true||claim.authorizedByUID===property.ownerUID&&(claim.createdByUID===property.ownerUID||claim.invitationAuthorizedByUID===property.ownerUID));
+ const ownerUID=authorizedOwnerUID(property);
+ return contact&&(claim.adminIntake===true||claim.authorizedByUID===ownerUID&&(claim.createdByUID===ownerUID||claim.invitationAuthorizedByUID===ownerUID));
 }
 function statePatch(claim: RecordData) {
   const status = currentConnectionState(claim), now = new Date();
@@ -202,7 +203,7 @@ function eligible(claim: RecordData, property: RecordData, tenant?: RecordData):
     (claim.recipientEmailNormalized
       ? normalizeEmailAddress(isRecord(property.reportedOwner) ? property.reportedOwner.email : '') === claim.recipientEmailNormalized
       : indianMobile(isRecord(property.reportedOwner) ? property.reportedOwner.phone : '') === claim.contactE164);
-  return !!property.ownerUID && property.ownerUID === claim.ownerUID && !!tenant && tenant.isActive === true &&
+  return !!authorizedOwnerUID(property) && authorizedOwnerUID(property) === claim.ownerUID && !!tenant && tenant.isActive === true &&
     tenant.linkConfirmationRequired === true && !tenant.userUID && (claim.recipientEmailNormalized
       ? normalizeEmailAddress(tenant.email) === claim.recipientEmailNormalized : indianMobile(tenant.phone) === claim.contactE164);
 }
@@ -352,7 +353,7 @@ export async function actOnRelationshipLink(request: Request) {
   const identity = await connectionIdentity(user);
   if (!ownerAction && action !== 'reject' && !identity.email && !identity.phone) throw new ApiError(403, 'Verify your Firebase account email before claiming a relationship');
   const authenticatedAt = Number(user.token.auth_time || 0);
-  if (!authenticatedAt || Date.now() / 1000 - authenticatedAt > 300 || authenticatedAt > Date.now() / 1000 + 60) throw new AccessError(403, 'Sign in again before confirming a relationship');
+  if (!authenticatedAt || Date.now() / 1000 - authenticatedAt > 300 || authenticatedAt > Date.now() / 1000 + 60) throw new AccessError(403, 'Sign in again before confirming a relationship', 'RECENT_SIGN_IN_REQUIRED');
   const intentIds:string[]=[];let linked: RecordData | null = null, expired = false, outcome = '', invitationEvents: TransactionalEmailEvent[] = [];
   await getDatabase().runTransaction(async tx => {
     linked = null; expired = false; outcome = ''; invitationEvents = [];
@@ -366,7 +367,7 @@ export async function actOnRelationshipLink(request: Request) {
     if (ownerAction ? !asOwner : action === 'reject' ? !asOwner && !asCandidate : !asCandidate) throw new AccessError(403, 'Relationship request unavailable');
     const state = currentConnectionState(claim);
     if (state === 'linked') {
-      if (action === 'accept_owner_connection' && claim.relationship === 'owner' && claim.confirmedByUID === user.uid && claim.candidateUID === user.uid && matches(claim, identity)) {outcome = 'linked'; return;}
+      if (action === 'accept_owner_connection' && claim.relationship === 'owner' && claim.confirmedByUID === user.uid && claim.candidateUID === user.uid && matches(claim, identity) && property.connectedOwnerUID===user.uid && authorizedOwnerUID(property)===user.uid) {outcome = 'linked'; return;}
       if (action === 'confirm_tenancy' || action === 'approve_tenancy') {outcome = 'linked'; return;}
       throw new ApiError(409, 'This connection is already linked');
     }
@@ -374,7 +375,10 @@ export async function actOnRelationshipLink(request: Request) {
       if (claim.status !== 'expired') tx.update(ref, statePatch(claim));
       expired = true; return;
     }
-    if (state === 'rejected') throw new ApiError(409, 'This relationship request was rejected');
+    if (state === 'rejected') {
+      if(action==='reject'&&claim.relationship==='owner'&&claim.rejectedByUID===user.uid){outcome='rejected';return;}
+      throw new ApiError(409, 'This relationship request was rejected');
+    }
     if (body.expectedVersion !== undefined && body.expectedVersion !== Number(claim.version || 0)) throw new ApiError(409, 'Connection changed; refresh and review it again');
     const version = Number(claim.version || 0) + 1;
     if(claim.adminIntake===true&&action==='accept_admin_invitation'){
@@ -386,6 +390,8 @@ export async function actOnRelationshipLink(request: Request) {
       if(claim.relationship!=='owner'||!['verification_required','pending_owner_acceptance','pending_owner_authorization'].includes(state)||!identity.email||!canPreviewCandidate(claim,property)||!relationshipPropertyIdentified(property)||property.ownerUID||property.connectedOwnerUID&&property.connectedOwnerUID!==user.uid||property.ownershipVerification!=='pending'||claim.candidateUID!==user.uid||property.submittedByUID===user.uid)throw new ApiError(409,'Owner connection changed; refresh and review it again');
       const account=await getFirebaseAdminAuth().getUser(user.uid);
       if(!connectionAccountMatches(claim,account))throw new ApiError(409,'Owner identity changed; sign in and verify again');
+      const ownerLinks=await tx.get(getDatabase().collection('relationship_links').where('propertyId','==',s(claim.propertyId)).limit(51));
+      if(ownerLinks.docs.length>50||ownerLinks.docs.some(doc=>doc.id!==ref.id&&doc.data().relationship==='owner'&&currentConnectionState(doc.data())==='linked'))throw new ApiError(409,'Another Owner connection is already linked to this property');
       const canonical=await tx.get(getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',s(claim.propertyId)).limit(51));
       const active=canonical.docs.filter(doc=>doc.data().isActive===true),embedded=entries(property.tenants).filter(row=>row.isActive===true);
       if(canonical.docs.length>50||active.length!==1||embedded.length!==1||active[0].id!==embedded[0].id||active[0].data().userUID!==claim.createdByUID||active[0].data().ownerUID&&active[0].data().ownerUID!==user.uid||active[0].data().connectedOwnerUID&&active[0].data().connectedOwnerUID!==user.uid)throw new ApiError(409,'Tenancy relationship requires review');
@@ -403,7 +409,13 @@ export async function actOnRelationshipLink(request: Request) {
       tx.update(ref,{status:'linked',version,candidateUID:user.uid,confirmedByUID:user.uid,confirmedAt:now,linkedAt:now,updatedAt:now});
       notice.write();outcome='linked';return;
     }
-    if (action === 'reject') {tx.update(ref, {status: 'rejected', version, rejectedByUID: user.uid, rejectedAt: new Date(), updatedAt: new Date()}); return;}
+    if (action === 'reject') {
+      if(claim.relationship==='owner'&&property.createdAs==='tenant'&&claim.createdByUID){
+        const notice=await stageUserEvent(tx,{actorUID:user.uid,eventType:'relationship.owner_rejected',eventId:s(claim.id),recipients:[{uid:s(claim.createdByUID),role:'tenant'}],propertyId:s(claim.propertyId),recordId:s(claim.propertyId),templateId:'owner-rejected',subject:'Owner declined your property connection',title:'Owner connection declined',bodyHtml:`<p>The Owner declined the connection for <strong>${escapeHtml(s(property.title))}</strong>.</p>`,bodyText:`The Owner declined the connection for ${s(property.title)}.`,action:{label:'View property',path:`/property/${s(claim.propertyId)}`}});
+        intentIds.push(notice.id);notice.write();
+      }
+      tx.update(ref, {status: 'rejected', version, rejectedByUID: user.uid, rejectedAt: new Date(), updatedAt: new Date()});outcome='rejected'; return;
+    }
     const tenantRef = claim.tenantId ? getDatabase().collection(COLLECTIONS.tenants).doc(s(claim.tenantId)) : null;
     const tenant = tenantRef ? await readInvitationTenant(claim,tx) : undefined;
     if (!eligible(claim, property, tenant) || (!asOwner && claim.createdByUID === user.uid) || claim.ownerUID === claim.candidateUID) throw new ApiError(409, 'Relationship changed; contact support');
@@ -426,7 +438,7 @@ export async function actOnRelationshipLink(request: Request) {
       return;
     }
     if (claim.relationship !== 'tenant' || !tenant || !tenantRef) throw new ApiError(409, 'Tenancy invitation required');
-    const ownerAuthorized = ownerAction || claim.authorizedByUID === property.ownerUID && claim.authorizedCandidateUID === user.uid;
+    const ownerAuthorized = ownerAction || claim.authorizedByUID === authorizedOwnerUID(property) && claim.authorizedCandidateUID === user.uid;
     if (ownerAction && (authorizedOwnerUID(property) !== user.uid || state !== 'pending_owner_authorization' || !claim.confirmedByUID)) throw new AccessError(403, 'Owner approval is not available');
     if (!ownerAction && action !== 'confirm_tenancy') throw new ApiError(400, 'Invalid tenancy action');
     const targetUID = s(ownerAction ? claim.confirmedByUID : user.uid);
@@ -448,7 +460,7 @@ export async function actOnRelationshipLink(request: Request) {
     confirmationContext.rows?.unshift({label:'Confirmed',value:now,format:'datetime'});
     const participant=await stageUserEvent(tx,{actorUID:user.uid,emailContext:confirmationContext,eventType: 'relationship.tenant_linked', eventId: `${s(claim.id)}:linked`, recipients: [{uid: s(targetUID), role: 'tenant'}, {uid: s(claim.ownerUID), role: 'owner'}], propertyId: s(claim.propertyId), recordId: s(claim.tenantId), templateId: 'tenant-linked', subject: 'Tenancy confirmed', title: 'Tenancy confirmed', bodyHtml:'<p>Your tenancy connection is confirmed. Review the property and agreed terms below.</p>',bodyText:'Your tenancy connection is confirmed. Review the property and agreed terms below.', action: {label: 'View property', path: `/manage-property/${s(claim.propertyId)}`}});intentIds.push(participant.id);participant.write();lifecycle.write();tx.update(tenantRef, {...updates, updatedAt: now});
     tx.update(propertyRef, {tenants: embedded.map(t => t.id === claim.tenantId ? {...t, ...updates} : t), tenancyRevision: Number(property.tenancyRevision || 0) + 1, updatedAt: now});
-    tx.update(ref, {status: 'linked', version, confirmedByUID: targetUID, confirmedAt: claim.confirmedAt || now, authorizedByUID: property.ownerUID, authorizedCandidateUID: targetUID, ownerApprovedAt: ownerAction ? now : claim.createdAt, linkedAt: now, updatedAt: now});
+    tx.update(ref, {status: 'linked', version, confirmedByUID: targetUID, confirmedAt: claim.confirmedAt || now, authorizedByUID: authorizedOwnerUID(property), authorizedCandidateUID: targetUID, ownerApprovedAt: ownerAction ? now : claim.createdAt, linkedAt: now, updatedAt: now});
     linked = {...claim, candidateUID: targetUID};
     outcome = 'linked';
   });
