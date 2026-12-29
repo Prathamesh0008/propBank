@@ -13,7 +13,7 @@ const benefits = [
 ] as const;
 const exploreLinks = [
   ["/properties", "All properties"], ["/buy", "Buy a property"], ["/rent", "Rent a property"],
-  ["/sell", "List a property"], ["/properties?projectCondition=New%20Project", "New projects"],
+  ["/projects", "New projects"],
 ] as const;
 const managementLinks = [
   ["/manage-property", "Manage your properties"],

@@ -1,4 +1,4 @@
-import { validBhk, matchesBhk } from '@/lib/property-bhk';
+import { parseBhkSelections, serializeBhkSelections, matchesBhk } from '@/lib/property-bhk';
 import { matchesSearchPrice } from '@/lib/property-search-price';
 import {
   propertyCategory,
@@ -30,15 +30,15 @@ const amount = (value: string | null) =>
     ? Number(value)
     : 0;
 
-export function validDiscoveryStructure(
+export function validDiscoveryStructures(
   categories: readonly string[],
   structure: unknown
-): string {
+): string[] {
   if (
     categories.length !== 1 ||
-    typeof structure !== 'string'
+    (typeof structure !== 'string' && !Array.isArray(structure))
   ) {
-    return '';
+    return [];
   }
 
   const category = propertyCategory(categories[0]);
@@ -47,16 +47,29 @@ export function validDiscoveryStructure(
     category !== 'commercial' &&
     category !== 'industrial'
   ) {
-    return '';
+    return [];
   }
 
-  return (
-    PROPERTY_STRUCTURES[category].find(
-      option =>
-        option.toLowerCase() ===
-        structure.trim().toLowerCase()
-    ) || ''
-  );
+  const raw = Array.isArray(structure) ? structure : structure.split(',');
+  const options = PROPERTY_STRUCTURES[category];
+  const selected = new Set<string>();
+
+  for (const token of raw) {
+    if (typeof token !== 'string') continue;
+    const trimmed = token.trim().toLowerCase();
+    if (!trimmed) continue;
+    const match = options.find(option => option.toLowerCase() === trimmed);
+    if (match) selected.add(match);
+  }
+
+  return options.filter(option => selected.has(option));
+}
+
+export function validDiscoveryStructure(
+  categories: readonly string[],
+  structure: unknown
+): string {
+  return validDiscoveryStructures(categories, structure).join(',');
 }
 
 export function readDiscoveryFilters(
@@ -75,7 +88,7 @@ export function readDiscoveryFilters(
     bhk:
       categories.length === 1 &&
       categories[0] === 'residential'
-        ? validBhk(params.get('bhk'))
+        ? serializeBhkSelections(parseBhkSelections(params.get('bhk')))
         : '',
 
     structure: validDiscoveryStructure(
@@ -178,7 +191,7 @@ export function filterDiscoveryProperties(
   properties: Property[],
   filters: DiscoveryFilters
 ) {
-  const structure = validDiscoveryStructure(
+  const structures = validDiscoveryStructures(
     filters.categories,
     filters.structure
   );
@@ -197,7 +210,7 @@ export function filterDiscoveryProperties(
       return false;
     }
 
-    if (structure) {
+    if (structures.length) {
       const actualStructure = String(
         property.structure || ''
       )
@@ -205,7 +218,9 @@ export function filterDiscoveryProperties(
         .toLowerCase();
 
       if (
-        actualStructure !== structure.toLowerCase()
+        !structures.some(
+          option => actualStructure === option.toLowerCase()
+        )
       ) {
         return false;
       }

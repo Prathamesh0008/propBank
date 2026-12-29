@@ -1,4 +1,4 @@
-import {validBhk,matchesBhk} from '@/lib/property-bhk';
+import {validBhk,parseBhkSelections,serializeBhkSelections,matchesBhk} from '@/lib/property-bhk';
 import {tenantIntakeBlocked} from '@/lib/tenant-intake-state';
 import {propertyHasActiveTenancy,changedTenancyField,ACTIVE_TENANCY_EDIT_NOTICE} from '@/lib/property-tenancy-edit';
 import {publicPropertyLocation,publicPropertyTitle} from '@/lib/public-property-location';
@@ -161,31 +161,35 @@ export async function searchProperties(request:Request) {
   const listingType=params.get('listingType')||'',categories=publicCategories(params);
   if(listingType==='manage')return listResponse([],{listingType});
   const projectCondition=params.get('projectCondition')||'';
-  const bhk=categories.length===1&&categories[0]==='residential'?validBhk(params.get('bhk')):'';
-  const requestedStructure = params.get('structure') || '';
+  const requestedBhk=(params.get('bhk')||'').split(',').map(v=>v.trim()).filter(Boolean);
+  if(requestedBhk.some(v=>!validBhk(v)))throw new ApiError(400,'Choose a valid BHK configuration');
+  const bhk=categories.length===1&&categories[0]==='residential'?serializeBhkSelections(parseBhkSelections(requestedBhk)):'';
+  const requestedStructures = (params.get('structure') || '').split(',').map(v=>v.trim()).filter(Boolean);
 
 const structureCategory =
   categories.length === 1
     ? parsePropertyCategory(categories[0])
     : null;
 
-const structure =
+const resolvedStructures = requestedStructures.map(token =>
   structureCategory === 'commercial' ||
   structureCategory === 'industrial'
     ? PROPERTY_STRUCTURES[structureCategory].find(
         option =>
-          option.toLowerCase() ===
-          requestedStructure.trim().toLowerCase()
+          option.toLowerCase() === token.toLowerCase()
       ) || ''
-    : '';
+    : ''
+);
 
-if (requestedStructure && !structure) {
+if (resolvedStructures.some(value => !value)) {
   throw new ApiError(
     400,
     'Choose a valid property structure'
   );
 }
-  if(params.get('bhk')&&!validBhk(params.get('bhk')))throw new ApiError(400,'Choose a valid BHK configuration');
+const structures = structureCategory === 'commercial' || structureCategory === 'industrial'
+  ? PROPERTY_STRUCTURES[structureCategory].filter(option => resolvedStructures.includes(option))
+  : [];
   let query:Query=properties().where('isActive','==',true).where('moderationStatus','==','approved');
   if(listingType)query=['rent','sell'].includes(listingType)?query.where('listingType','in',listingType==='rent'?['rent','sell_rent']:['sell','sell_rent','pre_leased']):query.where('listingType','==',listingType);
   if (projectCondition&&projectCondition!=='Preleased') query=query.where('projectCondition','==',projectCondition);
@@ -195,9 +199,12 @@ if (requestedStructure && !structure) {
     if(!matchesBhk(raw,bhk))return false;
     if(!matchesPublicCategory(categories,raw))return false;
     if (
-  structure &&
-  s(raw.structure).trim().toLowerCase() !==
-    structure.toLowerCase()
+  structures.length &&
+  !structures.some(
+    option =>
+      s(raw.structure).trim().toLowerCase() ===
+      option.toLowerCase()
+  )
 ) {
   return false;
 }
@@ -210,7 +217,7 @@ if (requestedStructure && !structure) {
   // BHK is evaluated against canonical and legacy records before filling a result
   // page. Bounded scanning retains an exact continuation ID, never a page-local filter.
   let page:{docs:DocumentSnapshot[];nextCursor:string|null;examined:number};
-  if (bhk || structure) {
+  if (bhk || structures.length) {
     const docs:DocumentSnapshot[]=[];let next:string|null=cursor,examined=0;
     do{const batch=await documentPage(query,Math.min(50,500-examined),next||'');examined+=batch.examined;
       next=batch.nextCursor;
@@ -302,6 +309,7 @@ async function connectedOwnerDetails(
         s(profile.data()?.name) ||
         s(account.displayName),
       ownerEmail: s(account.email),
+      ownerPhone: s(account.phoneNumber) || s(profile.data()?.phoneNumber) || s(profile.data()?.phone),
       ownerConnectionStatus: 'connected'
     };
   } catch {
@@ -317,15 +325,18 @@ async function adminRelationshipDetails(property:RecordData,id:string,tenancies:
   const ownerConnectionStatus=property.createdAs!=='tenant'?'':accepted?'Accepted':latest?.status==='revoked'||latest?.revokedAt?'Revoked':latest&&currentConnectionState(latest)==='rejected'?'Rejected':latest&&currentConnectionState(latest)==='expired'?'Expired':latest?'Awaiting Owner Response':'Not requested';
   if(tenancies.length>50||invitations.length>100)return {adminOccupancy:'Unknown',adminTenants:[],adminOwnerConnectionStatus:ownerConnectionStatus};
   const embedded=Array.isArray(property.tenants)?property.tenants:[];
-  const eligible=tenancies.filter(doc=>{const t=doc.data();if(t.propertyId!==id||t.isActive!==true||t.linkConfirmationRequired!==false||!s(t.userUID)||['pending','invited','requested','rejected','unconfirmed','terminated','expired','cancelled','revoked'].includes(s(t.status))||['terminated','expired','cancelled','revoked'].includes(s(t.agreementStatus)))return false;
-    if(property.ownerUID?t.ownerUID!==property.ownerUID:t.userUID!==property.submittedByUID||property.createdAs!=='tenant')return false;
-    return embedded.some((row:RecordData)=>row.id===doc.id&&row.userUID===t.userUID&&row.isActive===true&&row.linkConfirmationRequired===false);
+  const eligible=tenancies.filter(doc=>{const t=doc.data(),selfSubmitted=property.createdAs==='tenant'&&t.userUID===property.submittedByUID;
+    if(t.propertyId!==id||t.isActive!==true||!s(t.userUID)||t.linkConfirmationRequired!==false&&!(selfSubmitted&&t.linkConfirmationRequired!==true)||['pending','invited','requested','rejected','unconfirmed','terminated','expired','cancelled','revoked'].includes(s(t.status))||['terminated','expired','cancelled','revoked'].includes(s(t.agreementStatus)))return false;
+    if(property.ownerUID?t.ownerUID!==property.ownerUID:!selfSubmitted)return false;
+    const row=embedded.find((entry:RecordData)=>entry.id===doc.id);
+    return !row||row.userUID===t.userUID&&row.isActive!==false&&row.linkConfirmationRequired!==true;
   });
   const adminTenants=await Promise.all(eligible.map(async doc=>{const t=doc.data(),uid=s(t.userUID),row=embedded.find((entry:RecordData)=>entry.id===doc.id)||{};
     const profile=await getDatabase().collection(COLLECTIONS.users).doc(uid).get();let account:Awaited<ReturnType<ReturnType<typeof getFirebaseAdminAuth>['getUser']>>|null=null;
     try{account=await getFirebaseAdminAuth().getUser(uid);}catch{/* Keep missing account details unavailable. */}
     const active=profile.exists&&profile.data()?.isActive!==false&&account&&!account.disabled;
-    return {id:doc.id,userUID:uid,isActive:true,linkConfirmationRequired:false,name:active?s(profile.data()?.name)||s(account.displayName)||s(t.name)||[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '):s(t.name)||[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '),email:active&&account.emailVerified?s(account.email):'',phone:active?s(account.phoneNumber)||s(profile.data()?.phoneNumber)||s(profile.data()?.phone)||s(t.phone)||s(row.phone):s(t.phone)||s(row.phone),monthlyRent:s(t.monthlyRent||row.monthlyRent),leaseStartDate:s(t.leaseStartDate||row.leaseStartDate),leaseEndDate:s(t.leaseEndDate||row.leaseEndDate),paymentDueDate:s(t.paymentDueDate||row.paymentDueDate)};
+    const recordedPhone=s(t.phoneE164)||s(t.phoneNumber)||s(t.phone)||s(row.phoneE164)||s(row.phoneNumber)||s(row.phone);
+    return {id:doc.id,userUID:uid,isActive:true,linkConfirmationRequired:false,name:active?s(profile.data()?.name)||s(account.displayName)||s(t.name)||[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '):s(t.name)||[s(t.firstName),s(t.lastName)].filter(Boolean).join(' '),email:active&&account.emailVerified?s(account.email):'',phone:active?s(account.phoneNumber)||s(profile.data()?.phoneNumber)||s(profile.data()?.phone)||recordedPhone:recordedPhone,monthlyRent:s(t.monthlyRent||row.monthlyRent),leaseStartDate:s(t.leaseStartDate||row.leaseStartDate),leaseEndDate:s(t.leaseEndDate||row.leaseEndDate),paymentDueDate:s(t.paymentDueDate||row.paymentDueDate)};
   }));
   const vacant=!eligible.length&&!tenancies.some(doc=>doc.data().isActive===true)&&!embedded.some((row:RecordData)=>row.isActive===true)&&property.rentalStatus==='available'&&property.isActive===true&&property.status!=='inactive';
   return {adminOccupancy:eligible.length?'Occupied / Rented':vacant?'Vacant':'Unknown',adminTenants,adminOwnerConnectionStatus:ownerConnectionStatus};

@@ -6,8 +6,9 @@ test('category and budget use canonical prices and exclude unknown amounts witho
 function setup(initialURL='type=rent'){let params=new URLSearchParams(initialURL),cursor=0,values=[],effects=[],tree,calls=[],fail=false;const refs=[],deps=[],memos=[];let refCursor=0,effectCursor=0,memoCursor=0,sortCalls=0;const l=lib(),sort=l.sortDiscoveryProperties;l.sortDiscoveryProperties=(...args)=>{sortCalls++;return sort(...args)};const hooks={...React,useMemo:(fn,next)=>{const i=memoCursor++;if(!memos[i]||next.some((v,j)=>!Object.is(v,memos[i].deps[j])))memos[i]={value:fn(),deps:next};return memos[i].value},useState:initial=>{const i=cursor++;if(!(i in values))values[i]=initial;return[values[i],v=>values[i]=typeof v==='function'?v(values[i]):v]},useRef:initial=>{const i=refCursor++;return refs[i]||(refs[i]={current:initial})},useEffect:(fn,next)=>{const i=effectCursor++;if(!deps[i]||next.some((v,j)=>v!==deps[i][j])){deps[i]=next;effects.push(fn)}}};const rows=[{id:'A',title:'Synthetic Home',listingType:'rent',propertyType:'residential',configuration:'2 BHK',expectedRent:20000,images:[]},{id:'B',title:'Synthetic Office',listingType:'rent',propertyType:'commercial',structure:'Office',expectedRent:35000,images:[]}];
 const service={searchPropertyPage:async(q,type,condition,token,categories=[],bhk='',structure='')=>{calls.push({q,type,condition,token,categories,bhk,structure});if(fail)throw fail instanceof Error?fail:Error('fixture failure');return {properties:(type==='buy'?[]:token?[rows[0],{...rows[0],id:'C',title:'Synthetic Third'}]:rows).filter(p=>!categories.length||categories.includes(p.propertyType)),nextCursor:type==='rent'&&!token?'next':null}}};
 const out={},source=ts.transpileModule(fs.readFileSync('src/features/search/SearchResults.tsx','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
-new Function('exports','require',source)(out,name=>(name==='@/lib/property-search-price'||name==='@/lib/property-category'||name==='@/lib/property-bhk')?require('./fixtures/native-server.cjs').isolated().load(name):name==='react'?hooks:name==='./discovery-filters'?l:name==='@/lib/property-presentation'?{propertyPricing:p=>({amount:p.expectedRent??null,monthly:true})}:name==='@/lib/property-address'?{formatPropertyAddress:()=> 'Pune'}:name==='@/lib/property-purpose'?{purposeLabel:()=> 'For Rent'}:name==='@/features/properties/PropertyPurposeSummary'?{__esModule:true,default:()=>null}:name==='@/lib/api-client'?{apiFetch:async()=>{throw Error('No mutations')}}:name==='@tanstack/react-query'?{useQueryClient:()=>({fetchQuery:o=>o.queryFn()})}:name==='@/lib/navigation'?{useSearchParams:()=>[params,p=>{params=p}],useNavigate:()=>()=>{},Link:'a'}:name==='@/services/propertyService'?{propertyService:service}:name==='@/hooks/use-toast'?{useToast:()=>({toast:()=>{}})}:name==='../../firebase'?{auth:{currentUser:null}}:name==='../../utils/config'?{API_BASE_URL:'/api'}:name==='@/lib/data-refresh'?{useDataRefresh:()=>{}}:name.endsWith('.css')?{__esModule:true,default:new Proxy({},{get:(_,k)=>String(k)})}:require(name));
-const nodes=(n,p)=>!n||typeof n!=='object'?[]:[...(p(n)?[n]:[]),...React.Children.toArray(n.props?.children).flatMap(c=>nodes(c,p))];const text=n=>typeof n==='string'||typeof n==='number'?String(n):n&&typeof n==='object'?React.Children.toArray(n.props?.children).map(text).join(''):'';
+const multiSelectComponent=(()=>{const mod={};const code=ts.transpileModule(fs.readFileSync('src/components/MultiSelectDropdown.tsx','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;new Function('exports','require',code)(mod,name=>name.endsWith('.css')?{__esModule:true,default:new Proxy({},{get:(_,k)=>String(k)})}:require(name));return mod;})();
+new Function('exports','require',source)(out,name=>name==='@/components/MultiSelectDropdown'?multiSelectComponent:(name==='@/lib/property-search-price'||name==='@/lib/property-category'||name==='@/lib/property-bhk')?require('./fixtures/native-server.cjs').isolated().load(name):name==='react'?hooks:name==='./discovery-filters'?l:name==='@/lib/property-presentation'?{propertyPricing:p=>({amount:p.expectedRent??null,monthly:true})}:name==='@/lib/property-address'?{formatPropertyAddress:()=> 'Pune'}:name==='@/lib/property-purpose'?{purposeLabel:()=> 'For Rent'}:name==='@/features/properties/PropertyPurposeSummary'?{__esModule:true,default:()=>null}:name==='@/lib/api-client'?{apiFetch:async()=>{throw Error('No mutations')}}:name==='@tanstack/react-query'?{useQueryClient:()=>({fetchQuery:o=>o.queryFn()})}:name==='@/lib/navigation'?{useSearchParams:()=>[params,p=>{params=p}],useNavigate:()=>()=>{},Link:'a'}:name==='@/services/propertyService'?{propertyService:service}:name==='@/hooks/use-toast'?{useToast:()=>({toast:()=>{}})}:name==='../../firebase'?{auth:{currentUser:null}}:name==='../../utils/config'?{API_BASE_URL:'/api'}:name==='@/lib/data-refresh'?{useDataRefresh:()=>{}}:name.endsWith('.css')?{__esModule:true,default:new Proxy({},{get:(_,k)=>String(k)})}:require(name));
+const nodes=(n,p)=>{if(!n||typeof n!=='object')return[];const expanded=typeof n.type==='function'?n.type(n.props):n;return[...(p(n)?[n]:[]),...(expanded!==n?nodes(expanded,p):React.Children.toArray(n.props?.children).flatMap(c=>nodes(c,p)))];};const text=n=>{if(typeof n==='string'||typeof n==='number')return String(n);if(!n||typeof n!=='object')return'';const expanded=typeof n.type==='function'?n.type(n.props):n;return expanded!==n?text(expanded):React.Children.toArray(n.props?.children).map(text).join('');};
 const render=()=>{cursor=refCursor=effectCursor=memoCursor=0;tree=out.default();const work=effects;effects=[];work.forEach(fn=>fn());};const settle=async()=>{render();await new Promise(r=>setImmediate(r));render();};return {settle,render,calls,sortCalls:()=>sortCalls,text:()=>text(tree),button:label=>nodes(tree,n=>n.type==='button'&&text(n).trim()===label)[0],changeURL:url=>{params=new URLSearchParams(url)},params:()=>params,fail:value=>fail=value,find:p=>nodes(tree,p)};
 }
 test('bounded pagination deduplicates rows, does not rewrite URL, and survives sorting without losing pages',async()=>{const p=setup();await p.settle();assert.equal(p.calls.length,1);p.button('Load More Properties').props.onClick();await p.settle();assert.match(p.text(),/3 properties loaded/);assert.equal(p.calls[1].token,'next');const sort=p.find(n=>n.type==='select'&&n.props.value==='recommended')[0];sort.props.onChange({target:{value:'price-high'}});await p.settle();assert.equal(p.calls.length,2);assert.match(p.text(),/3 properties loaded/);assert.equal(p.params().get('sort'),'price-high')});
@@ -109,28 +110,66 @@ test('invalid or incompatible structures are cleared', () => {
   }
 });
 
-test('All Properties shows category-specific BHK and Structure, sends them on each page, and clears stale selections',async()=>{
+test('All Properties shows category-specific BHK and Structure multi-select dropdowns, sends them on each page, and clears stale selections',async()=>{
  const p=setup('type=rent&categories=residential');await p.settle();
- let choice=p.find(n=>n.type==='select'&&n.props['aria-label']==='BHK')[0];
- assert.ok(choice);assert.deepEqual(React.Children.toArray(choice.props.children).map(option=>option.props.value),['','1','2','3','4','5+']);
- assert.equal(p.find(n=>n.type==='select'&&n.props['aria-label']==='Property structure').length,0);
- choice.props.onChange({target:{value:'2'}});p.render();p.find(n=>n.type==='form')[0].props.onSubmit({preventDefault(){}});await p.settle();
- assert.equal(p.params().get('bhk'),'2');assert.equal(p.calls.at(-1).bhk,'2');
- p.button('Load More Properties').props.onClick();await p.settle();assert.equal(p.calls.at(-1).bhk,'2');assert.equal(p.calls.at(-1).token,'next');
+ let trigger=p.find(n=>n.type==='button'&&n.props['aria-label']==='BHK')[0];
+ assert.ok(trigger);assert.equal(trigger.props['aria-expanded'],false);
+ assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure').length,0);
+ trigger.props.onClick();p.render();
+ assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='BHK')[0].props['aria-expanded'],true);
+ let boxes=p.find(n=>n.type==='input'&&n.props.type==='checkbox');
+ assert.equal(boxes.length,5);
+ // Select 1 BHK and 2 BHK while keeping dropdown open
+ boxes[0].props.onChange({target:{checked:true}});p.render();
+ assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='BHK')[0].props['aria-expanded'],true);
+ boxes=p.find(n=>n.type==='input'&&n.props.type==='checkbox');
+ boxes[1].props.onChange({target:{checked:true}});p.render();
+ assert.match(p.text(),/1 BHK, 2 BHK/);
+ // Select All & Clear inside dropdown
+ p.button('Select All').props.onClick();p.render();
+ assert.match(p.text(),/5 BHK selected/);
+ p.button('Clear').props.onClick();p.render();
+ assert.match(p.text(),/Any BHK/);
+ // Select 1 BHK + 2 BHK and submit
+ boxes=p.find(n=>n.type==='input'&&n.props.type==='checkbox');
+ boxes[0].props.onChange({target:{checked:true}});p.render();
+ boxes=p.find(n=>n.type==='input'&&n.props.type==='checkbox');
+ boxes[1].props.onChange({target:{checked:true}});p.render();
+ p.find(n=>n.type==='form')[0].props.onSubmit({preventDefault(){}});await p.settle();
+ assert.equal(p.params().get('bhk'),'1,2');assert.equal(p.calls.at(-1).bhk,'1,2');
+ p.button('Load More Properties').props.onClick();await p.settle();assert.equal(p.calls.at(-1).bhk,'1,2');assert.equal(p.calls.at(-1).token,'next');
+ // Switch to commercial -> clears BHK, shows Commercial Structure multi-select
  p.find(n=>n.type==='select'&&n.props['aria-label']==='Property category')[0].props.onChange({target:{value:'commercial'}});p.render();
- assert.equal(p.find(n=>n.type==='select'&&n.props['aria-label']==='BHK').length,0);
- choice=p.find(n=>n.type==='select'&&n.props['aria-label']==='Property structure')[0];assert.ok(choice);
- assert.deepEqual(React.Children.toArray(choice.props.children).map(option=>option.props.value),['','Office','Shop']);
- choice.props.onChange({target:{value:'Office'}});p.render();p.find(n=>n.type==='form')[0].props.onSubmit({preventDefault(){}});await p.settle();
- assert.equal(p.params().has('bhk'),false);assert.equal(p.params().get('structure'),'Office');assert.equal(p.calls.at(-1).structure,'Office');
+ assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='BHK').length,0);
+ trigger=p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure')[0];assert.ok(trigger);
+ trigger.props.onClick();p.render();
+ boxes=p.find(n=>n.type==='input'&&n.props.type==='checkbox');
+ assert.equal(boxes.length,2);
+ boxes[0].props.onChange({target:{checked:true}});p.render();
+ boxes=p.find(n=>n.type==='input'&&n.props.type==='checkbox');
+ boxes[1].props.onChange({target:{checked:true}});p.render();
+ assert.match(p.text(),/Office, Shop/);
+ p.find(n=>n.type==='form')[0].props.onSubmit({preventDefault(){}});await p.settle();
+ assert.equal(p.params().has('bhk'),false);assert.equal(p.params().get('structure'),'Office,Shop');assert.equal(p.calls.at(-1).structure,'Office,Shop');
+ // Close via Escape & open advanced filters to verify no duplicate Property category
+ p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure')[0].props.onClick();p.render();
+ p.find(n=>typeof n.props?.onKeyDown==='function')[0].props.onKeyDown({key:'Escape',stopPropagation(){}});p.render();
+ assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure')[0].props['aria-expanded'],false);
  p.find(n=>n.type==='button'&&n.props['aria-controls']==='search-advanced-filters')[0].props.onClick();p.render();
+ assert.equal(p.find(n=>n.type==='legend'&&n.props?.children==='Property category').length,0);
+ assert.equal(p.find(n=>n.type==='legend'&&n.props?.children==='Listing purpose').length,1);
+ p.find(n=>n.type==='select'&&n.props['aria-label']==='Property category')[0].props.onChange({target:{value:''}});p.render();
+ assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='BHK').length,0);
+ assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure').length,0);
  p.find(n=>n.type==='input'&&n.props.type==='checkbox')[0].props.onChange({target:{checked:true}});p.render();
- assert.equal(p.find(n=>n.type==='select'&&n.props['aria-label']==='BHK').length,0);
- assert.equal(p.find(n=>n.type==='select'&&n.props['aria-label']==='Property structure').length,0);
+ p.button('Apply filters').props.onClick();await p.settle();
+ assert.equal(p.params().get('types'),'buy');
  p.button('Clear filters').props.onClick();await p.settle();assert.equal(p.params().toString(),'type=rent');
- p.changeURL('type=rent&categories=industrial');await p.settle();
- choice=p.find(n=>n.type==='select'&&n.props['aria-label']==='Property structure')[0];
- assert.deepEqual(React.Children.toArray(choice.props.children).map(option=>option.props.value),['','Unit','RCC','Shed','Land']);
+ // Industrial URL restoration shows all 4 canonical structures
+ p.changeURL('type=rent&categories=industrial&structure=Unit,Shed');await p.settle();
+ assert.match(p.text(),/Unit, Shed/);
+ p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure')[0].props.onClick();p.render();
+ assert.equal(p.find(n=>n.type==='div'&&n.props?.id==='discovery-structure-options')[0].props.children[1].props.children.length,4);
 });
 
 test('All Properties reports the confirmed database quota response without treating it as an empty result',async()=>{

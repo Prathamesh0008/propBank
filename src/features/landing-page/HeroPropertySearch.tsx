@@ -8,8 +8,13 @@ import {
   pricePresetLabel,
   formatSearchPrice,
 } from '@/lib/property-search-price';
-import { BHK_OPTIONS } from '@/lib/property-bhk';
+import {
+  BHK_OPTIONS,
+  serializeBhkSelections,
+  formatBhkSelectionLabel,
+} from '@/lib/property-bhk';
 import { PROPERTY_STRUCTURES } from '@/lib/property-category';
+import { MultiSelectDropdown } from '@/components/MultiSelectDropdown';
 import styles from './HeroPropertySearch.module.css';
 
 export interface HeroPropertySearchSelection {
@@ -43,8 +48,9 @@ export function HeroPropertySearch({
   const [customMinimum, setCustomMinimum] = useState('');
   const [customMaximum, setCustomMaximum] = useState('');
 
-  const [bhk, setBhk] = useState('');
-  const [structure, setStructure] = useState('');
+  const [bhkSelections, setBhkSelections] = useState<string[]>([]);
+  const [structureSelections, setStructureSelections] = useState<string[]>([]);
+  const [openMenu, setOpenMenu] = useState<'bhk' | 'structure' | null>(null);
 
   const showStructure =
     mode !== 'projects' &&
@@ -54,6 +60,16 @@ export function HeroPropertySearch({
     category === 'commercial' || category === 'industrial'
       ? PROPERTY_STRUCTURES[category]
       : [];
+
+  const validStructureSelections = structureSelections.filter(value =>
+    structureOptions.includes(value)
+  );
+  const bhkValue = serializeBhkSelections(bhkSelections);
+  const structureValue = validStructureSelections.join(',');
+  const structureDisplayText =
+    validStructureSelections.length <= 2
+      ? validStructureSelections.join(', ')
+      : `${validStructureSelections.length} structures selected`;
 
   const budgets =
     mode === 'rent'
@@ -113,7 +129,8 @@ export function HeroPropertySearch({
                 setMode(tab);
 
                 if (tab === 'projects') {
-                  setStructure('');
+                  setStructureSelections([]);
+                  setOpenMenu(null);
                 }
 
                 if ((mode === 'rent') !== (tab === 'rent')) {
@@ -165,14 +182,12 @@ export function HeroPropertySearch({
               location: location.trim(),
               category,
 
-              ...(category === 'residential' && bhk
-                ? { bhk }
+              ...(category === 'residential' && bhkValue
+                ? { bhk: bhkValue }
                 : {}),
 
-              ...(showStructure &&
-              structure &&
-              structureOptions.includes(structure)
-                ? { structure }
+              ...(showStructure && structureValue
+                ? { structure: structureValue }
                 : {}),
 
               condition:
@@ -234,8 +249,9 @@ export function HeroPropertySearch({
                 value={category}
                 onChange={event => {
                   setCategory(event.target.value);
-                  setBhk('');
-                  setStructure('');
+                  setBhkSelections([]);
+                  setStructureSelections([]);
+                  setOpenMenu(null);
                 }}
               >
                 <option value="">
@@ -257,58 +273,45 @@ export function HeroPropertySearch({
 
               {/* Residential BHK Options */}
               {category === 'residential' && (
-                <div className={styles.bhk}>
-                  <label htmlFor="hero-search-bhk">
-                    BHK
-                  </label>
-
-                  <select
-                    id="hero-search-bhk"
-                    value={bhk}
-                    onChange={event =>
-                      setBhk(event.target.value)
-                    }
-                  >
-                    <option value="">Any BHK</option>
-
-                    {BHK_OPTIONS.map(option => (
-                      <option
-                        key={option.value}
-                        value={option.value}
-                      >
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <MultiSelectDropdown
+                  id="hero-search-bhk"
+                  label="BHK"
+                  placeholder="Any BHK"
+                  options={BHK_OPTIONS}
+                  selected={bhkSelections}
+                  displayText={formatBhkSelectionLabel(bhkValue)}
+                  onChange={setBhkSelections}
+                  open={openMenu === 'bhk'}
+                  onToggle={() =>
+                    setOpenMenu(openMenu === 'bhk' ? null : 'bhk')
+                  }
+                  onClose={() => setOpenMenu(null)}
+                  className={styles.bhk}
+                />
               )}
 
               {/* Commercial and Industrial Options */}
               {showStructure && (
-                <div className={styles.bhk}>
-                  <label htmlFor="hero-search-structure">
-                    Structure
-                  </label>
-
-                  <select
-                    id="hero-search-structure"
-                    value={structure}
-                    onChange={event =>
-                      setStructure(event.target.value)
-                    }
-                  >
-                    <option value="">Any Type</option>
-
-                    {structureOptions.map(option => (
-                      <option
-                        key={option}
-                        value={option}
-                      >
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <MultiSelectDropdown
+                  id="hero-search-structure"
+                  label="Structure"
+                  placeholder="Any Type"
+                  options={structureOptions.map(option => ({
+                    value: option,
+                    label: option,
+                  }))}
+                  selected={validStructureSelections}
+                  displayText={structureDisplayText}
+                  onChange={setStructureSelections}
+                  open={openMenu === 'structure'}
+                  onToggle={() =>
+                    setOpenMenu(
+                      openMenu === 'structure' ? null : 'structure'
+                    )
+                  }
+                  onClose={() => setOpenMenu(null)}
+                  className={styles.bhk}
+                />
               )}
             </div>
           </div>

@@ -21,6 +21,8 @@ import {brandedEmail,dispatchEmailOutbox,stageUserEvent,dispatchNotificationInte
 import { inquiryMailEvent } from './group2-mail';
 import { indianMobile } from '../../indian-phone';
 import { indiaCalendarDate, indiaLocalDateTime } from '../../form-validation';
+import { validBhk, parseBhkSelections, serializeBhkSelections } from '@/lib/property-bhk';
+import { PROPERTY_STRUCTURES } from '@/lib/property-category';
 const collection=()=>getDatabase().collection(COLLECTIONS.adminNotifications);
 export async function createNotification(input:RecordData,actor?:AuthenticatedUser) {
   const req=model('CreateAdminNotificationRequest',input);const now=new Date();
@@ -55,6 +57,23 @@ export async function postNotification(request:Request) {
     req.propertyId='';req.serviceImage='';req.adminImage='';
     if(s(req.message).length>4000||s(req.title).length>200)throw new ApiError(400,'Enquiry details exceed the allowed size');
     if(!['buy','rent','sell'].includes(s(req.inquiryType))||!['residential','commercial','industrial'].includes(s(req.propertyType))||!s(req.userName).trim()||s(req.userName).length>100||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s(req.userEmail))||s(req.userEmail).length>320)throw new ApiError(400,'Valid inquiry type, property type, name, email and phone are required');
+    const bhkRaw=s(req.bhk).trim();
+    const structureRaw=s(req.structure).trim();
+    if(req.propertyType==='residential'){
+      if(structureRaw)throw new ApiError(400,'Structure is only valid for commercial or industrial enquiries');
+      const tokens=bhkRaw?bhkRaw.split(',').map(v=>v.trim()).filter(Boolean):[];
+      if(tokens.some(v=>!validBhk(v)))throw new ApiError(400,'Choose valid BHK options');
+      req.bhk=tokens.length?serializeBhkSelections(parseBhkSelections(tokens)):'';
+      delete req.structure;
+    }else if(req.propertyType==='commercial'||req.propertyType==='industrial'){
+      if(bhkRaw)throw new ApiError(400,'BHK is only valid for residential enquiries');
+      const allowedStructures=PROPERTY_STRUCTURES[req.propertyType as 'commercial'|'industrial'];
+      const tokens=structureRaw?structureRaw.split(',').map(v=>v.trim()).filter(Boolean):[];
+      const resolved=tokens.map(token=>allowedStructures.find(option=>option.toLowerCase()===token.toLowerCase())||'');
+      if(resolved.some(v=>!v))throw new ApiError(400,'Choose valid property structure options');
+      req.structure=tokens.length?allowedStructures.filter(option=>resolved.includes(option)).join(','):'';
+      delete req.bhk;
+    }
     if(req.requestVisit&&(!/^\d{4}-\d{2}-\d{2}$/.test(s(req.visitDate))||!parseRFC3339(`${s(req.visitDate)}T00:00:00Z`)||s(req.visitDate)<indiaCalendarDate()||! /^(?:0[1-9]|1[0-2]):[0-5]\d (?:AM|PM)$/.test(s(req.visitTime))))throw new ApiError(400,'Valid future preferred date and time are required');
     if(req.requestVisit){
       const [clock,period]=s(req.visitTime).split(' '),[hour,minute]=clock.split(':').map(Number);

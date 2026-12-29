@@ -71,9 +71,17 @@
 @media(prefers-reduced-motion:reduce) { .connectionExpanded:not([hidden]) { animation:none; } .connectionExpandToggle svg { transition:none; } }
 
 .connections .connectionSecondary { color:#0b1d39; background:#fffdfa; border-color:#dcd6ca; }
-.reauthPrompt { display:grid; gap:10px; margin-top:12px; padding:12px; border:1px solid #d3bd95; border-radius:8px; background:#faf6ee; }
-.reauthPrompt form,.reauthActions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.reauthPrompt label { font-size:13px; font-weight:600; }
-.reauthPrompt input { min-width:0; flex:1 1 180px; min-height:40px; padding:8px 10px; border:1px solid #dcd6ca; border-radius:7px; background:#fff; font:inherit; }
-.reauthPrompt input:focus-visible { outline:2px solid #c89432; outline-offset:2px; }
-.reauthPrompt [role='alert'] { color:#984338; }
+
+.successDialog { box-sizing:border-box; width:calc(100% - 32px); max-width:420px; max-height:calc(100dvh - 32px); overflow-y:auto; justify-items:center; gap:12px; padding:28px 24px; border:1px solid #e4dccf; border-radius:18px; background:#fff; box-shadow:0 20px 50px rgba(11,29,57,.18); text-align:center; }
+.successDialog[data-state='open'] { animation:ownerSuccessEnter .28s ease-out both; }
+.successIcon { width:68px; height:68px; overflow:visible; animation:ownerSuccessCheck .3s ease-out both; }
+.successIcon circle { fill:#e9f7ee; stroke:#2b8b54; stroke-width:2; }
+.successIcon path { fill:none; stroke:#23814a; stroke-width:4; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:42; stroke-dashoffset:42; animation:ownerSuccessDraw .3s ease-out .08s forwards; }
+.successTitle { color:#0b1d39; font-family:var(--pb-editorial); font-size:24px; line-height:1.2; text-align:center; }
+.successDescription { max-width:34ch; color:#52647a; font:400 14px/1.55 var(--pb-ui); text-align:center; }
+.successDone { width:100%; min-height:44px; margin-top:8px; border-radius:8px; background:#0b1d39; color:#fff; font:600 14px var(--pb-ui); }
+.successDone:hover { background:#193454; }
+@keyframes ownerSuccessEnter { from { opacity:0; scale:.96; } to { opacity:1; scale:1; } }
+@keyframes ownerSuccessCheck { from { opacity:0; scale:.7; } to { opacity:1; scale:1; } }
+@keyframes ownerSuccessDraw { to { stroke-dashoffset:0; } }
+@media(prefers-reduced-motion:reduce) { .successDialog[data-state='open'],.successIcon,.successIcon path { animation:none; } .successIcon path { stroke-dashoffset:0; } }

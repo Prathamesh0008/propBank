@@ -17,6 +17,8 @@ import {
 import InspectionReportList from "@/features/services/InspectionReportList";
 import { AdminNotification } from "./AdminTypes";
 import { Property } from "@/services/propertyService";
+import { parseBhkSelections } from "@/lib/property-bhk";
+import { PROPERTY_STRUCTURES } from "@/lib/property-category";
 
 const AttachmentPreview = ({ url }: { url: string }) => {
   const [error, setError] = useState(false);
@@ -904,6 +906,24 @@ export const AdminServiceRequestsTab: React.FC<AdminServiceRequestsTabProps> = (
                                       <span className="text-xs text-muted-foreground">Property Type:</span>
                                       <p className="text-sm font-medium capitalize">{notification.propertyType || 'Not specified'}</p>
                                     </div>
+                                    {notification.propertyType === 'residential' && parseBhkSelections(notification.bhk).length > 0 && (
+                                      <div>
+                                        <span className="text-xs text-muted-foreground">BHK:</span>
+                                        <p className="text-sm font-medium">{parseBhkSelections(notification.bhk).map(v => `${v} BHK`).join(', ')}</p>
+                                      </div>
+                                    )}
+                                    {(notification.propertyType === 'commercial' || notification.propertyType === 'industrial') && (() => {
+                                      const allowed = PROPERTY_STRUCTURES[notification.propertyType];
+                                      const selected = typeof notification.structure === 'string'
+                                        ? allowed.filter(option => notification.structure!.split(',').map(v => v.trim().toLowerCase()).includes(option.toLowerCase()))
+                                        : [];
+                                      return selected.length > 0 ? (
+                                        <div>
+                                          <span className="text-xs text-muted-foreground">Structure:</span>
+                                          <p className="text-sm font-medium">{selected.join(', ')}</p>
+                                        </div>
+                                      ) : null;
+                                    })()}
                                     {notification.requestVisit && (
                                       <div>
                                         <span className="text-xs text-muted-foreground">Visit Requested:</span>

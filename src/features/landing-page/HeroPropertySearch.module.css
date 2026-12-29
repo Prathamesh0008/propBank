@@ -57,5 +57,5 @@
 .priceRange .customPrice[aria-invalid=true]{border-color:#a32d27}
 @media(max-width:767px){.priceRange .customPrice{font-size:16px;min-height:40px}}
 
-.bhk { margin-top: 8px; min-width: 0; }
+.bhk { margin-top: 8px; min-width: 0; position: relative; }
 .bhk select { min-height: 36px; }

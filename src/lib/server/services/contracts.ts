@@ -19,6 +19,15 @@ const zeroDate = '0001-01-01T00:00:00Z';
 const tenantLinkFields = {linkConfirmationRequired: 'bool', phoneE164: 'string'};
 function tenantLinkValues(name: string, input: RecordData): RecordData {
   if(name==='RentScheduleItem')return 'months' in input?{months:typedValue('string',input.months,true,'RentScheduleItem.months')}:{};
+  if(['CreateAdminNotificationRequest','AdminNotification'].includes(name)){
+    const out:RecordData={};
+    for(const key of ['bhk','structure']){
+      if(key in input&&input[key]!==undefined&&input[key]!==null&&input[key]!==''){
+        out[key]=typedValue('string',input[key],true,`${name}.${key}`);
+      }
+    }
+    return out;
+  }
   if (!['Tenant', 'TenantInfo'].includes(name)) return {};
   const inventory=Object.fromEntries(['agreementInventory','inventoryHistory','rentAgreementSnapshots','rentEffectiveFrom','rentTermsVersion','previousAddressStructured','previousAddressVersion'].filter(key=>key in input).map(key=>[key,input[key]]));
   return {...inventory,...('rentSchedule'in input?{rentSchedule:typedValue('[]RentScheduleItem',input.rentSchedule,true,'Tenant.rentSchedule')}:{}),...Object.fromEntries(Object.entries(tenantLinkFields).filter(([key]) => key in input)

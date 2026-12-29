@@ -1,7 +1,8 @@
-﻿const { test } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const React = require('react');
 
 const { isolated, request, route } = require('./fixtures/native-server.cjs');
 
@@ -57,12 +58,29 @@ test('homepage uses actual BHK configurations and clears hidden category selecti
 
   h.change('hero-search-category', 'residential');
 
-  const select = h.find(
-    n => n.props?.id === 'hero-search-bhk'
-  );
+  const expandAll = (node, predicate, out = []) => {
+    if (!node || typeof node !== 'object') return out;
+    if (predicate(node)) out.push(node);
+    const rendered = typeof node.type === 'function' ? node.type(node.props) : node;
+    if (rendered && rendered !== node) {
+      expandAll(rendered, predicate, out);
+      return out;
+    }
+    for (const c of React.Children.toArray(node.props?.children)) expandAll(c, predicate, out);
+    return out;
+  };
+  const findAll = (predicate) => expandAll(h.find(n => n.type === 'section'), predicate);
 
-  assert.ok(select);
+  const trigger = findAll(
+    n => n.type === 'button' && n.props?.id === 'hero-search-bhk'
+  )[0];
+
+  assert.ok(trigger);
+  assert.equal(trigger.props['aria-expanded'], false);
   assert.match(h.render(), /Any BHK/);
+
+  trigger.props.onClick();
+  h.render();
 
   for (const label of [
     '1 BHK',
@@ -76,9 +94,12 @@ test('homepage uses actual BHK configurations and clears hidden category selecti
 
   for (const mode of ['Buy', 'Rent', 'Projects']) {
     h.tab(mode);
-    h.change('hero-search-bhk', '2');
+    const checkboxes = findAll(n => n.type === 'input' && n.props?.type === 'checkbox');
+    if (checkboxes.length && !checkboxes[1].props.checked) {
+      checkboxes[1].props.onChange({ target: { checked: true } });
+      h.render();
+    }
     h.submit();
-
     assert.equal(h.calls.at(-1).bhk, '2');
   }
 
@@ -99,10 +120,7 @@ test('homepage uses actual BHK configurations and clears hidden category selecti
 
   h.change('hero-search-category', 'residential');
 
-  assert.equal(
-    h.find(n => n.props?.id === 'hero-search-bhk').props.value,
-    ''
-  );
+  assert.match(h.render(), /Any BHK/);
 
   h.submit();
   assert.equal(h.calls.at(-1).bhk, undefined);
@@ -515,6 +533,8 @@ test('sparse BHK scans preserve continuation beyond the bounded read budget', as
   assert.equal(a.writes.length, 0);
 });
 
+
+
 // ==========================================
 // COMMERCIAL AND INDUSTRIAL STRUCTURE TESTS
 // ==========================================
@@ -580,6 +600,8 @@ test('server filters commercial Office and Shop correctly', async () => {
   assert.equal(a.writes.length, 0);
 });
 
+
+
 test('server supports all industrial structures', async () => {
   const properties = {};
 
@@ -626,6 +648,8 @@ test('server supports all industrial structures', async () => {
 
   assert.equal(a.writes.length, 0);
 });
+
+
 
 test('structure pagination finds sparse matches without duplicates', async () => {
   const properties = {};
@@ -675,6 +699,8 @@ test('structure pagination finds sparse matches without duplicates', async () =>
 
   assert.equal(a.writes.length, 0);
 });
+
+
 
 test('structure filtering respects visibility and listing purpose', async () => {
   const a = isolated({
@@ -734,6 +760,8 @@ test('structure filtering respects visibility and listing purpose', async () => 
   assert.equal(a.writes.length, 0);
 });
 
+
+
 test('server rejects incompatible structures and preserves Any Type search', async () => {
   const a = isolated({
     properties: {
@@ -777,5 +805,180 @@ test('server rejects incompatible structures and preserves Any Type search', asy
     ['office', 'shop']
   );
 
+  assert.equal(a.writes.length, 0);
+});
+
+// ==========================================
+// MULTI-SELECT BHK & STRUCTURE REGRESSION TESTS
+// ==========================================
+
+test('multi-select BHK and Structure support Select All, Clear, OR matching, labels, Escape and outside-click close', () => {
+  const { parseBhkSelections, formatBhkSelectionLabel, matchesBhk } = lib();
+
+  assert.deepEqual(Array.from(parseBhkSelections('3,1,3,invalid,2')), ['1', '2', '3']);
+  assert.equal(formatBhkSelectionLabel(''), 'Any BHK');
+  assert.equal(formatBhkSelectionLabel('1,2'), '1 BHK, 2 BHK');
+  assert.equal(formatBhkSelectionLabel('1,2,4'), '3 BHK selected');
+
+  assert.equal(matchesBhk(listing('a', '1 BHK'), '1,2'), true);
+  assert.equal(matchesBhk(listing('b', '2 BHK'), '1,2'), true);
+  assert.equal(matchesBhk(listing('c', '3 BHK'), '1,2'), false);
+  assert.equal(matchesBhk(listing('d', '', { bedrooms: 6 }), '4,5+'), true);
+
+  const h = setup();
+  const findAll = (predicate) => {
+    const out = [];
+    const visit = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (predicate(n)) out.push(n);
+      const rendered = typeof n.type === 'function' ? n.type(n.props) : n;
+      if (rendered && rendered !== n) {
+        visit(rendered);
+        return;
+      }
+      for (const c of React.Children.toArray(n.props?.children)) visit(c);
+    };
+    visit(h.find(n => n.type === 'section'));
+    return out;
+  };
+
+  h.change('hero-search-category', 'residential');
+  findAll(n => n.type === 'button' && n.props?.id === 'hero-search-bhk')[0].props.onClick();
+  h.render();
+
+  // Keep dropdown open while selecting multiple BHK values
+  let boxes = findAll(n => n.type === 'input' && n.props?.type === 'checkbox');
+  boxes[0].props.onChange({ target: { checked: true } });
+  h.render();
+  assert.equal(findAll(n => n.type === 'button' && n.props?.id === 'hero-search-bhk')[0].props['aria-expanded'], true);
+  boxes = findAll(n => n.type === 'input' && n.props?.type === 'checkbox');
+  boxes[1].props.onChange({ target: { checked: true } });
+  h.render();
+  assert.match(h.render(), /1 BHK, 2 BHK/);
+
+  boxes = findAll(n => n.type === 'input' && n.props?.type === 'checkbox');
+  boxes[3].props.onChange({ target: { checked: true } });
+  h.render();
+  assert.match(h.render(), /3 BHK selected/);
+  h.submit();
+  assert.equal(h.calls.at(-1).bhk, '1,2,4');
+
+  // Select All & Clear
+  findAll(n => n.type === 'button' && n.props?.children === 'Select All')[0].props.onClick();
+  h.render();
+  assert.match(h.render(), /5 BHK selected/);
+  findAll(n => n.type === 'button' && n.props?.children === 'Clear')[0].props.onClick();
+  h.render();
+  assert.match(h.render(), /Any BHK/);
+
+  // Close on Escape
+  const wrapper = findAll(n => typeof n.props?.onKeyDown === 'function')[0];
+  wrapper.props.onKeyDown({ key: 'Escape', stopPropagation() {} });
+  h.render();
+  assert.equal(findAll(n => n.type === 'button' && n.props?.id === 'hero-search-bhk')[0].props['aria-expanded'], false);
+
+  // Industrial Structure multi-select & close on outside click
+  h.change('hero-search-category', 'industrial');
+  findAll(n => n.type === 'button' && n.props?.id === 'hero-search-structure')[0].props.onClick();
+  h.render();
+  boxes = findAll(n => n.type === 'input' && n.props?.type === 'checkbox');
+  assert.equal(boxes.length, 4);
+  boxes[0].props.onChange({ target: { checked: true } });
+  h.render();
+  boxes = findAll(n => n.type === 'input' && n.props?.type === 'checkbox');
+  boxes[2].props.onChange({ target: { checked: true } });
+  h.render();
+  assert.match(h.render(), /Unit, Shed/);
+  h.submit();
+  assert.equal(h.calls.at(-1).structure, 'Unit,Shed');
+
+  // Backdrop click closes menu
+  findAll(n => n.props?.['aria-hidden'] === 'true' && typeof n.props?.onClick === 'function')[0].props.onClick();
+  h.render();
+  assert.equal(findAll(n => n.type === 'button' && n.props?.id === 'hero-search-structure')[0].props['aria-expanded'], false);
+
+  // Mobile responsive CSS guard
+  const css = fs.readFileSync('src/components/MultiSelectDropdown.module.css', 'utf8');
+  assert.match(css, /@media \(max-width: 767px\)/);
+  assert.match(css, /\.menu \{[\s\S]*width: 100%;[\s\S]*max-width: 100%;/);
+});
+
+test('multi-value URLs round-trip with OR matching within filter and AND across filters', () => {
+  const d = {};
+  const compiled = require('typescript').transpileModule(
+    fs.readFileSync('src/features/search/discovery-filters.ts', 'utf8'),
+    { compilerOptions: { module: 1, target: 99 } }
+  ).outputText;
+  new Function('exports', 'require', compiled)(d, name => isolated().load(name));
+
+  const bhkFilters = d.readDiscoveryFilters(
+    new URLSearchParams('type=buy&categories=residential&bhk=2,1&maxPrice=16000000')
+  );
+  assert.equal(bhkFilters.bhk, '1,2');
+  assert.equal(d.discoveryParams(bhkFilters).get('bhk'), '1,2');
+  assert.equal(d.readDiscoveryFilters(d.discoveryParams(bhkFilters)).bhk, '1,2');
+
+  const bhkRows = [
+    listing('one', '1 BHK'),
+    listing('two', '2 BHK'),
+    listing('three', '3 BHK'),
+    listing('expensiveTwo', '2 BHK', { sellingPrice: '20000000' })
+  ];
+  assert.deepEqual(
+    Array.from(d.filterDiscoveryProperties(bhkRows, bhkFilters), p => p.id),
+    ['one', 'two']
+  );
+
+  const structFilters = d.readDiscoveryFilters(
+    new URLSearchParams('type=buy&categories=industrial&structure=Shed,Unit')
+  );
+  assert.equal(structFilters.structure, 'Unit,Shed');
+  assert.equal(d.discoveryParams(structFilters).get('structure'), 'Unit,Shed');
+  const structRows = [
+    structureListing('unit', 'industrial', 'Unit'),
+    structureListing('shed', 'industrial', 'Shed'),
+    structureListing('rcc', 'industrial', 'RCC'),
+    structureListing('office', 'commercial', 'Office')
+  ];
+  assert.deepEqual(
+    Array.from(d.filterDiscoveryProperties(structRows, structFilters), p => p.id),
+    ['unit', 'shed']
+  );
+});
+
+test('server supports multi-value BHK and Structure with OR pre-pagination and rejects invalid tokens', async () => {
+  const properties = {};
+  for (let i = 0; i < 40; i++) {
+    const id = 'M' + String(i).padStart(2, '0');
+    properties[id] = listing(id, i === 5 ? '1 BHK' : i === 25 ? '2 BHK' : '3 BHK');
+  }
+  properties.unit = structureListing('unit', 'industrial', 'Unit');
+  properties.shed = structureListing('shed', 'industrial', 'Shed');
+  properties.land = structureListing('land', 'industrial', 'Land');
+
+  const a = isolated({ properties });
+
+  let cursor = '';
+  const ids = [];
+  do {
+    const res = await search(
+      a,
+      'categories=residential&bhk=1,2&listingType=sell&pageSize=1&cursor=' +
+        encodeURIComponent(cursor)
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    ids.push(...(body.properties || []).map(p => p.id));
+    cursor = body.nextCursor || '';
+  } while (cursor);
+  assert.deepEqual(ids, ['M05', 'M25']);
+
+  const structRes = await search(a, 'categories=industrial&structure=Unit,Shed');
+  assert.equal(structRes.status, 200);
+  const structBody = await structRes.json();
+  assert.deepEqual(structBody.properties.map(p => p.id).sort(), ['shed', 'unit']);
+
+  assert.equal((await search(a, 'categories=residential&bhk=1,bad')).status, 400);
+  assert.equal((await search(a, 'categories=industrial&structure=Unit,Office')).status, 400);
   assert.equal(a.writes.length, 0);
 });

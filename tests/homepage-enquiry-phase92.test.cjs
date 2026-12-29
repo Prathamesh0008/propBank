@@ -1,8 +1,9 @@
 const validationModules=require('./fixtures/native-server.cjs').isolated();
 ﻿const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),ts=require('typescript'),React=require('react');
 function harness(user=null,reply={success:true},status=200){let values=[],refs=[],refCursor=0,cursor=0,effects=[],calls=[],toasts=[];const out={};const ui=new Proxy({},{get:(_,k)=>k==='__esModule'?true:k});const source=fs.readFileSync('src/features/landing-page/GeneralInquiryForm.tsx','utf8');const hooks={...React,useRef:initial=>{const i=refCursor++;return refs[i]||(refs[i]={current:initial})},useState:initial=>{const i=cursor++;if(!(i in values))values[i]=initial;return[values[i],v=>values[i]=typeof v==='function'?v(values[i]):v]},useEffect:fn=>{if(!effects.length)effects.push(fn)}};
-new Function('exports','Date','require',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText)(out,class extends Date{static now(){return new Date('2026-11-21T06:30:00Z').getTime()}},n=>(n==='@/lib/form-feedback'||n==='@/lib/form-response')?validationModules.load(n):n==='react'?hooks:n.startsWith('@/ui/')?ui:n==='@/hooks/use-toast'?{useToast:()=>({toast:v=>toasts.push(v)})}:n==='@/firebase'?{auth:{currentUser:user}}:n==='@/lib/api-client'?{apiFetch:async(url,options)=>{calls.push({url,...options,payload:JSON.parse(options.body)});return Response.json(reply,{status})}}:n==='@/utils/config'?{API_BASE_URL:'/api'}:n==='@/lib/form-validation'?{EMAIL_PATTERN:/^[^@\s]+@[^@\s]+\.[^@\s]+$/,indiaCalendarDate:()=> '2026-11-21',validateIndianContact:v=>/^[6-9]\d{9}$/.test(v)?'':'Invalid mobile'}:n==='@/lib/date-format'?{formatDisplayDate:v=>v.split('-').reverse().join('/')}:require(n));
-const render=(props={compact:true,disableDemoAutofill:true,alwaysShowCallback:true})=>{cursor=refCursor=0;const tree=out.default(props),nodes=[];function walk(n){if(!n||typeof n!=='object')return;nodes.push(n);React.Children.toArray(n.props?.children).forEach(walk)}walk(tree);return nodes};const field=(id,value)=>render().find(n=>n.props.id===id).props.onChange({target:{value}});const select=(label)=>render().find(n=>n.type==='Button'&&n.props.children===label).props.onClick();const valid=()=>{select('Rent');select('Residential');field('name','Synthetic Preview');field('email','preview@example.invalid');field('mobile','9123456789')};const submit=()=>render().find(n=>n.type==='form').props.onSubmit({preventDefault(){},currentTarget:{querySelectorAll:()=>[],querySelector:()=>null}});return{render,field,select,valid,submit,calls,toasts,effects};}
+const multiSelectComponent=(()=>{const mod={};const code=ts.transpileModule(fs.readFileSync('src/components/MultiSelectDropdown.tsx','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;new Function('exports','require',code)(mod,name=>name.endsWith('.css')?{__esModule:true,default:new Proxy({},{get:(_,k)=>String(k)})}:require(name));return mod;})();
+new Function('exports','Date','require',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText)(out,class extends Date{static now(){return new Date('2026-11-21T06:30:00Z').getTime()}},n=>n==='@/components/MultiSelectDropdown'?multiSelectComponent:(n==='@/lib/form-feedback'||n==='@/lib/form-response'||n==='@/lib/property-bhk'||n==='@/lib/property-category')?validationModules.load(n):n==='react'?hooks:n.startsWith('@/ui/')?ui:n==='@/hooks/use-toast'?{useToast:()=>({toast:v=>toasts.push(v)})}:n==='@/firebase'?{auth:{currentUser:user}}:n==='@/lib/api-client'?{apiFetch:async(url,options)=>{calls.push({url,...options,payload:JSON.parse(options.body)});return Response.json(reply,{status})}}:n==='@/utils/config'?{API_BASE_URL:'/api'}:n==='@/lib/form-validation'?{EMAIL_PATTERN:/^[^@\s]+@[^@\s]+\.[^@\s]+$/,indiaCalendarDate:()=> '2026-11-21',validateIndianContact:v=>/^[6-9]\d{9}$/.test(v)?'':'Invalid mobile'}:n==='@/lib/date-format'?{formatDisplayDate:v=>v.split('-').reverse().join('/')}:require(n));
+const render=(props={compact:true,disableDemoAutofill:true,alwaysShowCallback:true})=>{cursor=refCursor=0;const tree=out.default(props),nodes=[];function walk(n){if(!n||typeof n!=='object')return;nodes.push(n);const expanded=typeof n.type==='function'?n.type(n.props):n;if(expanded!==n){walk(expanded);return;}React.Children.toArray(n.props?.children).forEach(walk)}walk(tree);return nodes};const field=(id,value)=>render().find(n=>n.props.id===id).props.onChange({target:{value}});const select=(label)=>render().find(n=>n.type==='Button'&&n.props.children===label).props.onClick();const valid=()=>{select('Rent');select('Residential');field('name','Synthetic Preview');field('email','preview@example.invalid');field('mobile','9123456789')};const submit=()=>render().find(n=>n.type==='form').props.onSubmit({preventDefault(){},currentTarget:{querySelectorAll:()=>[],querySelector:()=>null}});return{render,field,select,valid,submit,calls,toasts,effects};}
 test('homepage uses scoped compact layout while shared contact default stays unchanged',()=>{const h=harness();assert.equal(h.render().find(n=>n.type==='form').props['data-compact-inquiry'],true);assert.equal(h.render({}).find(n=>n.type==='form').props['data-compact-inquiry'],undefined);assert.equal(h.render().find(n=>n.type==='form').props['data-demo-autofill'],'off')});
 test('intent and property segments expose accessible selected state for all options',()=>{const h=harness();for(const label of ['Buy','Rent','Sell','Residential','Commercial','Industrial']){h.select(label);assert.equal(h.render().find(n=>n.type==='Button'&&n.props.children===label).props['aria-pressed'],true)}assert.equal(h.calls.length,0)});
 test('empty submission preserves required validation and does not request API',async()=>{const h=harness();await h.submit();assert.equal(h.calls.length,0);assert.equal(h.render().filter(n=>n.props.role==='alert').length,5)});
@@ -20,3 +21,95 @@ test('section uses approved local architecture, heading and responsive scoped la
 test('homepage marks exactly the five required labels while optional callback labels remain unstarred',()=>{const h=harness();const labels=h.render().filter(n=>n.type==='Label');const stars=labels.filter(n=>React.Children.toArray(n.props.children).some(c=>c&&c.props?.['aria-hidden']==='true'));assert.equal(stars.length,5);for(const label of ['I want to','Property Type','Name','Email ID','Mobile No.'])assert.ok(stars.some(n=>React.Children.toArray(n.props.children).includes(label)));assert.equal(h.render({}).filter(n=>n.type==='Label'&&React.Children.toArray(n.props.children).some(c=>c&&c.props?.['aria-hidden']==='true')).length,0);});
 
 test('rapid repeated submit events issue only one enquiry request',async()=>{const h=harness();h.valid();const first=h.submit(),second=h.submit();await Promise.all([first,second]);assert.equal(h.calls.length,1);});
+
+test('both Homepage and Contact forms support multi-select BHK and Structure and clear on category switch',async()=>{
+ for(const props of [{compact:true,disableDemoAutofill:true,alwaysShowCallback:true},{}]){
+  const h=harness();
+  const find=(pred,p=props)=>h.render(p).find(pred);
+  const findAll=(pred,p=props)=>h.render(p).filter(pred);
+  const submitForm=()=>find(n=>n.type==='form').props.onSubmit({preventDefault(){},currentTarget:{querySelectorAll:()=>[],querySelector:()=>null}});
+  const pick=label=>find(n=>n.type==='Button'&&n.props.children===label).props.onClick();
+  const fill=(id,value)=>find(n=>n.props.id===id).props.onChange({target:{value}});
+
+  pick('Buy');pick('Residential');fill('name','Test Buyer');fill('email','buyer@example.invalid');fill('mobile','9123456789');
+  find(n=>n.type==='button'&&n.props.id==='inquiry-bhk').props.onClick();
+  let boxes=findAll(n=>n.type==='input'&&n.props.type==='checkbox');
+  assert.equal(boxes.length,5);
+  boxes[0].props.onChange({target:{checked:true}});
+  boxes=findAll(n=>n.type==='input'&&n.props.type==='checkbox');
+  boxes[1].props.onChange({target:{checked:true}});
+  await submitForm();
+  assert.equal(h.calls.at(-1).payload.bhk,'1,2');
+  assert.equal(h.calls.at(-1).payload.structure,undefined);
+  assert.match(h.calls.at(-1).payload.message,/1 BHK, 2 BHK/);
+
+  // Industrial Structure multi-select & clearing BHK on switch
+  pick('Buy');pick('Residential');
+  find(n=>n.type==='button'&&n.props.id==='inquiry-bhk').props.onClick();
+  findAll(n=>n.type==='input'&&n.props.type==='checkbox')[2].props.onChange({target:{checked:true}});
+  pick('Industrial');
+  assert.ok(!find(n=>n.type==='button'&&n.props.id==='inquiry-bhk'));
+  find(n=>n.type==='button'&&n.props.id==='inquiry-structure').props.onClick();
+  boxes=findAll(n=>n.type==='input'&&n.props.type==='checkbox');
+  assert.equal(boxes.length,4);
+  boxes[1].props.onChange({target:{checked:true}});
+  boxes=findAll(n=>n.type==='input'&&n.props.type==='checkbox');
+  boxes[2].props.onChange({target:{checked:true}});
+  fill('name','Industrial Buyer');fill('email','ind@example.invalid');fill('mobile','9123456789');
+  await submitForm();
+  assert.equal(h.calls.at(-1).payload.structure,'RCC,Shed');
+  assert.equal(h.calls.at(-1).payload.bhk,undefined);
+  assert.match(h.calls.at(-1).payload.message,/RCC, Shed/);
+ }
+});
+
+test('server validates enquiry BHK/Structure, stores normalized fields, deduplicates retries, and includes them in email',async()=>{
+ const {isolated,route}=require('./fixtures/native-server.cjs');
+ const app=isolated();
+ const {inquiryMailEvent}=app.load('@/lib/server/services/group2-mail');
+ const send=body=>route(app,'admin/notifications').POST(new Request('http://local/api/admin/notifications',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
+ const base={type:'general_inquiry',inquiryType:'buy',userName:'Ada Test',userEmail:'ada@example.invalid',userPhone:'9123456789',requestVisit:false};
+
+ // Valid Residential multi-select BHK + duplicate retry
+ const res1=await send({...base,propertyType:'residential',bhk:'2,1,2'});
+ assert.equal(res1.status,201);
+ const body1=await res1.json();
+ assert.equal(body1.notification.bhk,'1,2');
+ assert.equal(body1.duplicate,false);
+ const res2=await send({...base,propertyType:'residential',bhk:'1,2'});
+ assert.equal(res2.status,200);
+ assert.equal((await res2.json()).duplicate,true);
+
+ // Valid Industrial multi-select Structure
+ const res3=await send({...base,userEmail:'ind@example.invalid',propertyType:'industrial',structure:'Shed,RCC'});
+ assert.equal(res3.status,201);
+ assert.equal((await res3.json()).notification.structure,'RCC,Shed');
+
+ // Legacy compatibility: optional fields omitted
+ const res4=await send({...base,userEmail:'legacy@example.invalid',propertyType:'commercial'});
+ assert.equal(res4.status,201);
+ const legacyData=(await res4.json()).notification;
+ assert.equal(legacyData.bhk,undefined);
+ assert.equal(legacyData.structure,undefined);
+
+ // Server rejects invalid and cross-category combinations
+ assert.equal((await send({...base,userEmail:'bad1@example.invalid',propertyType:'residential',bhk:'9'})).status,400);
+ assert.equal((await send({...base,userEmail:'bad2@example.invalid',propertyType:'residential',structure:'Office'})).status,400);
+ assert.equal((await send({...base,userEmail:'bad3@example.invalid',propertyType:'commercial',bhk:'2'})).status,400);
+ assert.equal((await send({...base,userEmail:'bad4@example.invalid',propertyType:'commercial',structure:'Shed'})).status,400);
+ assert.equal((await send({...base,userEmail:'bad5@example.invalid',propertyType:'industrial',structure:'Office'})).status,400);
+
+ // Admin email includes BHK / Structure when present and omits when absent
+ const bhkMail=inquiryMailEvent({id:'E1',...base,propertyType:'residential',bhk:'1,2'});
+ assert.match(bhkMail.html,/BHK/);assert.match(bhkMail.html,/1 BHK, 2 BHK/);
+ const structMail=inquiryMailEvent({id:'E2',...base,propertyType:'industrial',structure:'RCC,Shed'});
+ assert.match(structMail.html,/Structure/);assert.match(structMail.html,/RCC, Shed/);
+ const legacyMail=inquiryMailEvent({id:'E3',...base,propertyType:'commercial'});
+ assert.doesNotMatch(legacyMail.html,/>BHK<|>Structure</);
+
+ // Admin UI source conditionally displays BHK and Structure without placeholder rows
+ const adminSrc=fs.readFileSync('src/features/admin/AdminServiceRequestsTab.tsx','utf8');
+ assert.match(adminSrc,/notification\.propertyType === 'residential' && parseBhkSelections\(notification\.bhk\)\.length > 0/);
+ assert.match(adminSrc,/notification\.propertyType === 'commercial' \|\| notification\.propertyType === 'industrial'/);
+ assert.match(adminSrc,/Structure:/);
+});

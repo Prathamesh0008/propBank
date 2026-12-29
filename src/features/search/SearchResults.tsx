@@ -8,7 +8,13 @@ import {
 } from '@/lib/property-search-price';
 
 import { propertyPricing } from '@/lib/property-presentation';
-import { BHK_OPTIONS } from '@/lib/property-bhk';
+import {
+  BHK_OPTIONS,
+  parseBhkSelections,
+  serializeBhkSelections,
+  formatBhkSelectionLabel,
+} from '@/lib/property-bhk';
+import { MultiSelectDropdown } from '@/components/MultiSelectDropdown';
 import { PROPERTY_STRUCTURES } from '@/lib/property-category';
 import { formatPropertyAddress } from "@/lib/property-address";
 
@@ -20,6 +26,7 @@ import {
   filterDiscoveryProperties,
   sortDiscoveryProperties,
   validDiscoveryStructure,
+  validDiscoveryStructures,
   type DiscoveryFilters,
 } from "./discovery-filters";
 
@@ -109,6 +116,7 @@ const SearchResults = () => {
   const enquiryInFlight = useRef(false);
 
   const [showFilters, setShowFilters] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'bhk' | 'structure' | null>(null);
 
   const [cursors, setCursors] =
     useState<Record<string, string | null>>({});
@@ -242,6 +250,7 @@ const SearchResults = () => {
     );
 
     setFilters(selection);
+    setOpenMenu(null);
     setCustomMin(false);
     setCustomMax(false);
     setMinDraft('');
@@ -309,6 +318,7 @@ const SearchResults = () => {
     };
 
     const params = discoveryParams(next);
+    setOpenMenu(null);
 
     if (params.toString() === locationKey) {
       void performSearch(next);
@@ -359,7 +369,7 @@ const SearchResults = () => {
   const updateFilter = <K extends keyof DiscoveryFilters>(
     key: K,
     value: DiscoveryFilters[K]
-  ) =>
+  ) => {
     setFilters(previous => ({
       ...previous,
       [key]: value,
@@ -371,6 +381,8 @@ const SearchResults = () => {
           }
         : {}),
     }));
+    if (key === 'categories') setOpenMenu(null);
+  };
 
   const searchType = filters.type;
   const searchQuery = filters.query;
@@ -695,21 +707,65 @@ const SearchResults = () => {
 
             </label>
 
-            {showBhk && <label className={styles.selectField}>
-              BHK
-              <select aria-label="BHK" value={filters.bhk || ''} onChange={event => updateFilter('bhk', event.target.value)}>
-                <option value="">Any BHK</option>
-                {BHK_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            </label>}
+            {showBhk && (
+              <MultiSelectDropdown
+                id="discovery-bhk"
+                label="BHK"
+                ariaLabel="BHK"
+                placeholder="Any BHK"
+                options={BHK_OPTIONS}
+                selected={parseBhkSelections(filters.bhk)}
+                displayText={formatBhkSelectionLabel(filters.bhk || '')}
+                onChange={next =>
+                  updateFilter('bhk', serializeBhkSelections(next))
+                }
+                open={openMenu === 'bhk'}
+                onToggle={() =>
+                  setOpenMenu(openMenu === 'bhk' ? null : 'bhk')
+                }
+                onClose={() => setOpenMenu(null)}
+                className={`${styles.selectField} ${styles.multiSelectField}`}
+                triggerClassName={styles.multiSelectTrigger}
+              />
+            )}
 
-            {showStructure && <label className={styles.selectField}>
-              Structure
-              <select aria-label="Property structure" value={filters.structure || ''} onChange={event => updateFilter('structure', event.target.value)}>
-                <option value="">Any Type</option>
-                {structureOptions.map(structure => <option key={structure} value={structure}>{structure}</option>)}
-              </select>
-            </label>}
+            {showStructure && (
+              <MultiSelectDropdown
+                id="discovery-structure"
+                label="Structure"
+                ariaLabel="Property structure"
+                placeholder="Any Type"
+                options={structureOptions.map(structure => ({
+                  value: structure,
+                  label: structure,
+                }))}
+                selected={validDiscoveryStructures(
+                  selectedCategories,
+                  filters.structure
+                )}
+                displayText={(() => {
+                  const items = validDiscoveryStructures(
+                    selectedCategories,
+                    filters.structure
+                  );
+                  return items.length <= 2
+                    ? items.join(', ')
+                    : `${items.length} structures selected`;
+                })()}
+                onChange={next =>
+                  updateFilter('structure', next.join(','))
+                }
+                open={openMenu === 'structure'}
+                onToggle={() =>
+                  setOpenMenu(
+                    openMenu === 'structure' ? null : 'structure'
+                  )
+                }
+                onClose={() => setOpenMenu(null)}
+                className={`${styles.selectField} ${styles.multiSelectField}`}
+                triggerClassName={styles.multiSelectTrigger}
+              />
+            )}
 
             {/* Price range */}
             {(['min', 'max'] as const).map(bound => {
@@ -846,48 +902,6 @@ const SearchResults = () => {
                   </option>
                 </select>
               </label>
-
-              <fieldset className={styles.filterGroup}>
-                <legend>Property category</legend>
-
-                <div className={styles.filterOptions}>
-                  {[
-                    'Residential',
-                    'Commercial',
-                    'Industrial',
-                  ].map(category => (
-                    <label
-                      key={category}
-                      className={styles.checkOption}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedCategories.includes(
-                          category.toLowerCase()
-                        )}
-                        onChange={event =>
-                          updateFilter(
-                            'categories',
-
-                            event.target.checked
-                              ? [
-                                  ...selectedCategories,
-                                  category.toLowerCase(),
-                                ]
-                              : selectedCategories.filter(
-                                  value =>
-                                    value !==
-                                    category.toLowerCase()
-                                )
-                          )
-                        }
-                      />
-
-                      {category}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
 
               <fieldset className={styles.filterGroup}>
                 <legend>Listing purpose</legend>

@@ -282,8 +282,14 @@ interface DetailItemProps {
   className?: string;
 }
 
+const missingValuePattern = /^(?:|not recorded|n\/a|not available|unknown|[-–—]+)$/i;
+const hasDisplayValue = (value: unknown): boolean =>
+  value !== null &&
+  value !== undefined &&
+  (typeof value !== 'string' || !missingValuePattern.test(value.trim()));
+
 const DetailItem = ({ label, value, isCurrency = false, capitalize = false, className = "" }: DetailItemProps) => {
-  if (value === null || value === undefined || value === "") return null;
+  if (!hasDisplayValue(value)) return null;
   return (
     <div className={className}>
       <label className="text-sm font-medium text-muted-foreground">{label}</label>
@@ -497,12 +503,40 @@ const PropertyDetails = () => {
 
   const pricing=propertyPricing(property);
   const activeTenants=(property.tenants||[]).filter(tenant=>tenant.isActive);
-  const hasPropertyAgreement=!!(property.securityDeposit||property.agreementPeriod||property.agreementStartDate||property.agreementEndDate||property.noticePeriod||property.rentSchedule?.length);
   const unitDetails=[
-    {label:'Unit Number',value:property.unitNumber===null||property.unitNumber===undefined||property.unitNumber===''?'N/A':property.unitNumber},
-    {label:'Floor',value:property.floor===null||property.floor===undefined||property.floor===''?'N/A':property.floor},
+    {label:'Unit Number',value:property.unitNumber},
+    {label:'Floor',value:property.floor},
     ...(property.buildingName?.trim()&&property.buildingName.trim()!==property.title.trim()?[{label:'Building / Society Name',value:property.buildingName}]:[]),
-  ].filter(item=>item.value!==null&&item.value!==undefined&&String(item.value).trim()!=='');
+  ].filter(item=>hasDisplayValue(item.value));
+  const areaDetails=[
+    {label:'Carpet Area',value:propertyAreaText(property,'carpetArea')},
+    ...(hasDisplayValue(property.plotArea)?[{label:'Plot Area',value:propertyAreaText(property,'plotArea')}]:[]),
+    {label:'Constructed Area',value:propertyAreaText(property,'constructedArea')},
+  ].filter(item=>hasDisplayValue(item.value));
+  const conditionDetails=[
+    { label: 'Unit Condition', value: property.unitCondition, capitalize: true },
+    { label: 'Furnishing Status', value: property.unitCondition, capitalize: true },
+    { label: 'Maintenance To Be Paid By', value: property.maintenanceToBePaidBy, capitalize: true },
+    { label: 'Rental Status', value: property.rentalStatus, capitalize: true },
+    { label: 'Project Condition', value: property.projectCondition },
+    { label: 'Possession Date', value: property.possessionDate && !(property.listingType === 'rent' && property.rentalStatus === 'rented') ? formatDisplayDate(property.possessionDate) : null },
+  ].filter(item=>hasDisplayValue(item.value));
+  const agreementDetails=[
+    { label: 'Security Deposit', value: property.securityDeposit, isCurrency: true },
+    { label: 'Agreement Period', value: property.agreementPeriod },
+    { label: 'Agreement Start Date', value: property.agreementStartDate ? formatDisplayDate(property.agreementStartDate) : null },
+    { label: 'Agreement End Date', value: property.agreementEndDate ? formatDisplayDate(property.agreementEndDate) : null },
+    { label: 'Notice Period', value: property.noticePeriod },
+    { label: 'Lock-in Period', value: property.lockInPeriod },
+    { label: 'Payment Due Date', value: hasDisplayValue(property.paymentDueDate) ? `${property.paymentDueDate} of each month` : null },
+    { label: 'Annual Escalation', value: hasDisplayValue(property.escalationPercentage) ? `${property.escalationPercentage}%` : null },
+    { label: 'Escalation Amount', value: property.escalationAmount, isCurrency: true },
+  ].filter(item=>hasDisplayValue(item.value));
+  const hasPropertyAgreement=agreementDetails.length>0||!!(property.rentSchedule?.length);
+  const propertyTypeSummary=[
+    hasDisplayValue(property.propertyType)?property.propertyType:'',
+    hasDisplayValue(property.configuration)?property.configuration:'',
+  ].filter(Boolean).join(' - ');
 
   return (
     <div className={styles.page}>
@@ -592,14 +626,14 @@ const PropertyDetails = () => {
               <CardContent className="space-y-4">
                 <PropertyPurposeSummary property={property}/>
 
-                <div className="flex items-center gap-2">
+                {propertyTypeSummary&&<div className="flex items-center gap-2">
                   <Home className="h-5 w-5 text-muted-foreground" />
-                  <span className="capitalize">{property.propertyType} - {property.configuration}</span>
-                </div>
+                  <span className="capitalize">{propertyTypeSummary}</span>
+                </div>}
 
                 {/* Unit Condition */}
                 {
-                  property.unitCondition && (
+                  hasDisplayValue(property.unitCondition) && (
                     <div className="flex items-center gap-2">
                       <CheckCircle className="h-5 w-5 text-muted-foreground" />
                       <span className="capitalize">{property.unitCondition}</span>
@@ -630,45 +664,30 @@ const PropertyDetails = () => {
                 </div>
               </CardContent>
             </section>}
-<section className={styles.detailGroup}>
+{areaDetails.length>0&&<section className={styles.detailGroup}>
               <CardHeader>
                 <CardTitle>Area Details</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="text-center">
-                    <div className="text-xl font-semibold">{propertyAreaText(property,'carpetArea')}</div>
-                    <div className="text-sm text-muted-foreground">Carpet Area</div>
-                  </div>
-                  {property.plotArea && (
-                    <div className="text-center">
-                      <div className="text-xl font-semibold">{propertyAreaText(property,'plotArea')}</div>
-                      <div className="text-sm text-muted-foreground">Plot Area</div>
+                <div className={`grid grid-cols-1 ${areaDetails.length===1?'md:grid-cols-1':areaDetails.length===2?'md:grid-cols-2':'md:grid-cols-3'} gap-4`}>
+                  {areaDetails.map((item, idx) => (
+                    <div key={idx} className="text-center">
+                      <div className="text-xl font-semibold">{item.value}</div>
+                      <div className="text-sm text-muted-foreground">{item.label}</div>
                     </div>
-                  )}
-                  <div className="text-center">
-                    <div className="text-xl font-semibold">{propertyAreaText(property,'constructedArea')}</div>
-                    <div className="text-sm text-muted-foreground">Constructed Area</div>
-                  </div>
+                  ))}
                 </div>
               </CardContent>
-            </section>
+            </section>}
 {
-              (property.unitCondition || property.maintenanceToBePaidBy || property.rentalStatus || property.projectCondition || (property.possessionDate && !(property.listingType === 'rent' && property.rentalStatus === 'rented'))) && (
+              conditionDetails.length > 0 && (
                 <section className={`${styles.detailGroup} ${styles.wideGroup}`}>
                   <CardHeader>
                     <CardTitle>Unit Condition & Maintenance</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {[
-                        { label: 'Unit Condition', value: property.unitCondition, capitalize: true },
-                        { label: 'Furnishing Status', value: property.unitCondition, capitalize: true },
-                        { label: 'Maintenance To Be Paid By', value: property.maintenanceToBePaidBy, capitalize: true },
-                        { label: 'Rental Status', value: property.rentalStatus, capitalize: true },
-                        { label: 'Project Condition', value: property.projectCondition },
-                        { label: 'Possession Date', value: property.possessionDate && !(property.listingType === 'rent' && property.rentalStatus === 'rented') ? formatDisplayDate(property.possessionDate) : null },
-                      ].map((item, idx) => (
+                      {conditionDetails.map((item, idx) => (
                         <DetailItem key={idx} {...item} />
                       ))}
                     </div>
@@ -771,7 +790,7 @@ const PropertyDetails = () => {
               )
             }
 {
-              property.specificComments && (
+              hasDisplayValue(property.specificComments) && (
                 <section className={`${styles.detailGroup} ${styles.wideGroup}`}>
                   <CardHeader>
                     <CardTitle>Additional Comments</CardTitle>
@@ -793,21 +812,11 @@ const PropertyDetails = () => {
                     <CardTitle>Agreement & Security</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {[
-                        { label: 'Security Deposit', value: property.securityDeposit, isCurrency: true },
-                        { label: 'Agreement Period', value: property.agreementPeriod },
-                        { label: 'Agreement Start Date', value: property.agreementStartDate ? formatDisplayDate(property.agreementStartDate) : null },
-                        { label: 'Agreement End Date', value: property.agreementEndDate ? formatDisplayDate(property.agreementEndDate) : null },
-                        { label: 'Notice Period', value: property.noticePeriod },
-                        { label: 'Lock-in Period', value: property.lockInPeriod },
-                        { label: 'Payment Due Date', value: property.paymentDueDate ? `${property.paymentDueDate} of each month` : null },
-                        { label: 'Annual Escalation', value: property.escalationPercentage ? `${property.escalationPercentage}%` : null },
-                        { label: 'Escalation Amount', value: property.escalationAmount, isCurrency: true },
-                      ].map((item, idx) => (
+                    {agreementDetails.length>0&&<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {agreementDetails.map((item, idx) => (
                         <DetailItem key={idx} {...item} />
                       ))}
-                    </div>
+                    </div>}
 
                     {property.rentSchedule && property.rentSchedule.length > 0 && (
                       <div id="property-rent-schedule" className="mt-6 border-t pt-4">
@@ -830,8 +839,8 @@ const PropertyDetails = () => {
                                     <td className="px-4 py-2">{item.year}</td>
                                     <td className="px-4 py-2">{item.months || '11'}</td>
                                     <td className="px-4 py-2">₹{Number(item.amount).toLocaleString()}</td>
-                                    <td className="px-4 py-2">{item.fromDate ? formatDisplayDate(item.fromDate) : 'N/A'}</td>
-                                    <td className="px-4 py-2">{item.toDate ? formatDisplayDate(item.toDate) : 'N/A'}</td>
+                                    <td className="px-4 py-2">{item.fromDate ? formatDisplayDate(item.fromDate) : ''}</td>
+                                    <td className="px-4 py-2">{item.toDate ? formatDisplayDate(item.toDate) : ''}</td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -908,8 +917,8 @@ const PropertyDetails = () => {
                                         <td className="px-4 py-2">{item.year}</td>
                                         <td className="px-4 py-2">{item.months || '11'}</td>
                                         <td className="px-4 py-2">₹{Number(item.amount).toLocaleString()}</td>
-                                        <td className="px-4 py-2">{item.fromDate ? formatDisplayDate(item.fromDate) : 'N/A'}</td>
-                                        <td className="px-4 py-2">{item.toDate ? formatDisplayDate(item.toDate) : 'N/A'}</td>
+                                        <td className="px-4 py-2">{item.fromDate ? formatDisplayDate(item.fromDate) : ''}</td>
+                                        <td className="px-4 py-2">{item.toDate ? formatDisplayDate(item.toDate) : ''}</td>
                                       </tr>
                                     ))}
                                   </tbody>
@@ -1129,7 +1138,7 @@ const PropertyDetails = () => {
                   <CardTitle>Pricing</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className={styles.priceLine}><strong>{pricing.amount===null?'Not recorded':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(pricing.amount)}</strong>{pricing.amount!==null&&pricing.monthly&&<span>/ month</span>}</div>
+                  {pricing.amount!==null&&<div className={styles.priceLine}><strong>{new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(pricing.amount)}</strong>{pricing.monthly&&<span>/ month</span>}</div>}
                   <p className={styles.priceExplanation}>{pricing.label}</p>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
                     <Calendar className="h-4 w-4" />
@@ -1172,17 +1181,17 @@ const PropertyDetails = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div>
+                  {hasDisplayValue(property.ownerName)&&<div>
                     <label className="text-xs font-medium text-muted-foreground">{property.ownerRole === "agent" ? "Agent Name" : "Owner Name"}</label>
-                    <p className="text-sm font-medium">{property.ownerName?.trim() || 'Not available'}</p>
-                  </div>
+                    <p className="text-sm font-medium">{property.ownerName?.trim()}</p>
+                  </div>}
                   {(currentUserRole === 'admin' || isOwner || isTenant) ? (
                     <div className="space-y-2">
-                      <div>
+                      {hasDisplayValue(property.ownerEmail)&&<div>
                         <label className="text-xs font-medium text-muted-foreground">{property.ownerRole === "agent" ? "Agent Email" : "Owner Email"}</label>
-                        <p className="text-sm">{property.ownerEmail?.trim() || 'Not available'}</p>
-                      </div>
-                      {property.ownerPhone && (
+                        <p className="text-sm">{property.ownerEmail?.trim()}</p>
+                      </div>}
+                      {hasDisplayValue(property.ownerPhone) && (
                         <div>
                           <label className="text-xs font-medium text-muted-foreground">{property.ownerRole === "agent" ? "Agent Phone" : "Owner Phone"}</label>
                           <p className="text-sm">{property.ownerPhone}</p>

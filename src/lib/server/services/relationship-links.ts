@@ -354,7 +354,7 @@ export async function actOnRelationshipLink(request: Request) {
   const identity = await connectionIdentity(user);
   if (!ownerAction && action !== 'reject' && !identity.email && !identity.phone) throw new ApiError(403, 'Verify your Firebase account email before claiming a relationship');
   const authenticatedAt = Number(user.token.auth_time || 0);
-  if (!authenticatedAt || Date.now() / 1000 - authenticatedAt > 300 || authenticatedAt > Date.now() / 1000 + 60) throw new AccessError(403, 'Sign in again before confirming a relationship', 'RECENT_SIGN_IN_REQUIRED');
+  if (action !== 'accept_owner_connection' && (!authenticatedAt || Date.now() / 1000 - authenticatedAt > 300 || authenticatedAt > Date.now() / 1000 + 60)) throw new AccessError(403, 'Sign in again before confirming a relationship', 'RECENT_SIGN_IN_REQUIRED');
   const intentIds:string[]=[];let linked: RecordData | null = null, expired = false, outcome = '', invitationEvents: TransactionalEmailEvent[] = [];
   await getDatabase().runTransaction(async tx => {
     linked = null; expired = false; outcome = ''; invitationEvents = [];

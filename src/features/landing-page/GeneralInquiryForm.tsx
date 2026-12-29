@@ -19,6 +19,14 @@ import { auth } from "@/firebase";
 import { API_BASE_URL } from "@/utils/config";
 import { Loader2, Send } from "lucide-react";
 import { EMAIL_PATTERN, indiaCalendarDate, validateIndianContact } from '@/lib/form-validation';
+import {
+  BHK_OPTIONS,
+  parseBhkSelections,
+  serializeBhkSelections,
+  formatBhkSelectionLabel,
+} from '@/lib/property-bhk';
+import { PROPERTY_STRUCTURES } from '@/lib/property-category';
+import { MultiSelectDropdown } from '@/components/MultiSelectDropdown';
 
 interface GeneralInquiryFormProps {
   onSuccess?: () => void;
@@ -34,10 +42,13 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
   const submission=useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors,setErrors]=useState<Record<string,string>>({});
+  const [openMenu,setOpenMenu]=useState<'bhk'|'structure'|null>(null);
 
   const [formData, setFormData] = useState({
     listingType: "", // buy, rent, or sell
     propertyType: "", // residential, commercial, industrial
+    bhk: "",
+    structure: "",
     name: "",
     email: "",
     mobile: "",
@@ -53,9 +64,32 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
   },[]);
 
   const handleInputChange = (field: string, value: string | boolean) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    setFormData(prev => ({
+      ...prev,
+      [field]: value,
+      ...(field === 'propertyType' ? { bhk: '', structure: '' } : {}),
+    }));
+    if (field === 'propertyType') setOpenMenu(null);
     setErrors(previous=>({...previous,[field]:'',...(['visitDate','visitTime'].includes(field)?{visitDate:'',visitTime:''}:{})}));
   };
+
+  const bhkSelections = formData.propertyType === 'residential' ? parseBhkSelections(formData.bhk) : [];
+  const structureOptions =
+    formData.propertyType === 'commercial' || formData.propertyType === 'industrial'
+      ? PROPERTY_STRUCTURES[formData.propertyType]
+      : [];
+  const structureSelections = structureOptions.length
+    ? structureOptions.filter(option =>
+        formData.structure
+          .split(',')
+          .map(v => v.trim().toLowerCase())
+          .includes(option.toLowerCase())
+      )
+    : [];
+  const structureDisplayText =
+    structureSelections.length <= 2
+      ? structureSelections.join(', ')
+      : `${structureSelections.length} structures selected`;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,14 +121,24 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
     try {
       const currentUser = auth.currentUser;
 
+      const bhkValue = formData.propertyType === 'residential' ? serializeBhkSelections(bhkSelections) : '';
+      const structureValue = structureOptions.length ? structureSelections.join(',') : '';
+      const detailText = bhkValue
+        ? ` (${bhkSelections.map(v => `${v} BHK`).join(', ')})`
+        : structureValue
+          ? ` (${structureSelections.join(', ')})`
+          : '';
+
       // Prepare notification payload for admin
       const notificationPayload = {
         type: "general_inquiry",
         title: "New General Inquiry",
-        message: `${formData.name} is interested in ${formData.listingType === 'buy' ? 'buying' : formData.listingType === 'sell' ? 'selling' : 'renting'} a ${formData.propertyType} property.${callbackRequested ? ` Preferred ${alwaysShowCallback?'callback':'visit or callback'} time: ${formatDisplayDate(formData.visitDate)} at ${formData.visitTime}.` : ''}`,
+        message: `${formData.name} is interested in ${formData.listingType === 'buy' ? 'buying' : formData.listingType === 'sell' ? 'selling' : 'renting'} a ${formData.propertyType} property${detailText}.${callbackRequested ? ` Preferred ${alwaysShowCallback?'callback':'visit or callback'} time: ${formatDisplayDate(formData.visitDate)} at ${formData.visitTime}.` : ''}`,
         // Inquiry details
         inquiryType: formData.listingType,
         propertyType: formData.propertyType,
+        ...(bhkValue ? { bhk: bhkValue } : {}),
+        ...(structureValue ? { structure: structureValue } : {}),
         requestVisit: callbackRequested,
         visitDate: formData.visitDate || "",
         visitTime: formData.visitTime || "",
@@ -134,6 +178,8 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
         setFormData({
           listingType: "",
           propertyType: "",
+          bhk: "",
+          structure: "",
           name: "",
           email: "",
           mobile: "",
@@ -141,6 +187,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
           visitDate: "",
           visitTime: "",
         });
+        setOpenMenu(null);
 
         onSuccess?.();
       } else {
@@ -237,6 +284,44 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
             </div>
             {errors.propertyType&&<p id="inquiry-propertyType-error" role="alert" className="text-sm text-destructive">{errors.propertyType}</p>}
           </div>
+
+          {/* Conditional BHK Multi-Select (Residential) */}
+          {formData.propertyType === "residential" && (
+            <div className="space-y-2" data-inquiry-field="bhk">
+              <MultiSelectDropdown
+                id="inquiry-bhk"
+                label="BHK (Optional)"
+                ariaLabel="BHK"
+                placeholder="Any BHK"
+                options={BHK_OPTIONS}
+                selected={bhkSelections}
+                displayText={formatBhkSelectionLabel(formData.bhk)}
+                onChange={next => handleInputChange("bhk", serializeBhkSelections(next))}
+                open={openMenu === "bhk"}
+                onToggle={() => setOpenMenu(openMenu === "bhk" ? null : "bhk")}
+                onClose={() => setOpenMenu(null)}
+              />
+            </div>
+          )}
+
+          {/* Conditional Structure Multi-Select (Commercial / Industrial) */}
+          {(formData.propertyType === "commercial" || formData.propertyType === "industrial") && (
+            <div className="space-y-2" data-inquiry-field="structure">
+              <MultiSelectDropdown
+                id="inquiry-structure"
+                label="Structure (Optional)"
+                ariaLabel="Structure"
+                placeholder="Any Type"
+                options={structureOptions.map(option => ({ value: option, label: option }))}
+                selected={structureSelections}
+                displayText={structureDisplayText}
+                onChange={next => handleInputChange("structure", next.join(","))}
+                open={openMenu === "structure"}
+                onToggle={() => setOpenMenu(openMenu === "structure" ? null : "structure")}
+                onClose={() => setOpenMenu(null)}
+              />
+            </div>
+          )}
 
           {/* Name */}
           <div className="space-y-2" data-inquiry-field="name">

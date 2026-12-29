@@ -1,5 +1,6 @@
 import {formatPropertyAddress} from '@/lib/property-address';
 import {type EmailContext} from '@/lib/email-design';
+import {parseBhkSelections} from '@/lib/property-bhk';
 
 import {formatDisplayDate, formatDisplayDateTime} from '@/lib/date-format';
 import 'server-only';
@@ -22,7 +23,9 @@ export function tenantMail(property:RecordData,tenant:RecordData) {
 }
 function generalEnquiry(req:RecordData) {
   const listing=req.inquiryType==='buy'?'Buying':req.inquiryType==='sell'?'Selling':'Renting';
-  const context:EmailContext={greeting:'PropBank team',status:'New enquiry',rows:[{label:'Customer',value:req.userName},{label:'Email',value:req.userEmail},{label:'Phone',value:req.userPhone},{label:'Purpose',value:listing},{label:'Category',value:req.propertyType,format:'status'},{label:'Message',value:req.message},{label:'Requested visit date',value:req.requestVisit?req.visitDate:undefined,format:'date'},{label:'Requested visit time',value:req.requestVisit?req.visitTime:undefined}],nextStep:'Review the enquiry and follow up using the authorized customer details.'};
+  const bhkText=req.propertyType==='residential'?parseBhkSelections(req.bhk).map(v=>v+' BHK').join(', '):'';
+  const structureText=req.propertyType==='commercial'||req.propertyType==='industrial'?s(req.structure).split(',').map(v=>v.trim()).filter(Boolean).join(', '):'';
+  const context:EmailContext={greeting:'PropBank team',status:'New enquiry',rows:[{label:'Customer',value:req.userName},{label:'Email',value:req.userEmail},{label:'Phone',value:req.userPhone},{label:'Purpose',value:listing},{label:'Category',value:req.propertyType,format:'status'},{label:'BHK',value:bhkText||undefined},{label:'Structure',value:structureText||undefined},{label:'Message',value:req.message},{label:'Requested visit date',value:req.requestVisit?req.visitDate:undefined,format:'date'},{label:'Requested visit time',value:req.requestVisit?req.visitTime:undefined}],nextStep:'Review the enquiry and follow up using the authorized customer details.'};
   return {eventType:'enquiry.general_created',eventId:`${s(req.id)}:created`,recipients:[{role:'admin',email:process.env.ADMIN_EMAIL}],recordId:s(req.id),templateId:'general-enquiry',subject:`New Quick Inquiry: ${s(req.userName)}`,title:'New general enquiry',bodyHtml:`<p>A customer has asked about ${listing.toLowerCase()} a property. Review their preferences and message below.</p>`,bodyText:`A customer has asked about ${listing.toLowerCase()} a property. Review their preferences and message below.`,emailContext:context,action:{label:'Open enquiry inbox',path:'/admin?tab=enquiries'}};
 }
 export function inquiryMail(req:RecordData) {return persistUserEvent(generalEnquiry(req));}

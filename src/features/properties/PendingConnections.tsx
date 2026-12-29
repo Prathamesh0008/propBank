@@ -3,11 +3,11 @@ import {emailConnectionTarget} from '@/lib/email-links';
 import {formatDisplayDate} from '@/lib/date-format';
 
 
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import type {User} from 'firebase/auth';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2, ChevronDown, Clock3, RefreshCw, ShieldCheck, MailCheck, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import {AlertDialog,AlertDialogAction,AlertDialogContent,AlertDialogDescription,AlertDialogTitle} from '@/ui/alert-dialog';
 import { apiFetch } from '@/lib/api-client';
 import { runRelationshipDiscovery } from '@/lib/relationship-discovery';
 import { Link } from '@/lib/navigation';
@@ -31,48 +31,16 @@ async function connectionRequest(action: string, connection?: Connection) {
   return data;
 }
 
-function RecentSignInPrompt({user,connection,onVerified,onCancel,signOut}:{user:User;connection:Connection;onVerified:()=>Promise<void>;onCancel:()=>void;signOut:()=>Promise<void>}) {
-  const [password,setPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  const google=user.providerData.some(provider=>provider.providerId==='google.com');
-  const passwordAvailable=!!user.email&&(!google||user.providerData.some(provider=>provider.providerId==='password'));
-  async function verify(method:'google'|'password') {
-    if(busy)return;
-    setBusy(true);setError('');
-    try {
-      const {auth,provider}=await import('@/firebase');
-      const current=auth.currentUser;
-      if(!current||current.uid!==user.uid)throw new Error('Your account changed. Sign in again before accepting.');
-      const {EmailAuthProvider,reauthenticateWithCredential,reauthenticateWithPopup}=await import('firebase/auth');
-      if(method==='google')await reauthenticateWithPopup(current,provider);
-      else if(current.email)await reauthenticateWithCredential(current,EmailAuthProvider.credential(current.email,password));
-      else throw new Error('This account has no email address for password verification.');
-      if(auth.currentUser?.uid!==user.uid)throw new Error('Your account changed. Sign in again before accepting.');
-      await current.getIdToken(true);
-      setPassword('');
-      await onVerified();
-    } catch (caught) {
-      const code=(caught as {code?:string})?.code;
-      setError(code==='auth/popup-closed-by-user'?'Account verification was cancelled.':code==='auth/popup-blocked'?'Allow the Google sign-in popup and try again.':code==='auth/wrong-password'||code==='auth/invalid-credential'?'The password is incorrect.':caught instanceof Error&&caught.message.startsWith('Your account changed')?caught.message:'Account verification failed. Try again or sign in again.');
-    } finally {setBusy(false);}
-  }
-  async function signInAgain(){if(busy)return;setBusy(true);setError('');try{await signOut();window.location.assign('/auth?next='+encodeURIComponent('/manage-property?connection='+connection.id.slice(0,16)+'#pending-connections'));}catch{setError('Could not sign out. Try again.');setBusy(false);}}
-  return <div className={styles.reauthPrompt} role="group" aria-label="Verify your account to accept Owner connection">
-    <p>Verify your account again to accept this Owner connection.</p>
-    {google&&<button type="button" disabled={busy} onClick={()=>void verify('google')}>Verify with Google</button>}
-    {passwordAvailable&&<form onSubmit={(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();void verify('password');}}><label htmlFor={`connection-password-${connection.id}`}>Password</label><input id={`connection-password-${connection.id}`} type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)} required disabled={busy}/><button type="submit" disabled={busy||!password}>Verify and accept</button></form>}
-    <div className={styles.reauthActions}><button type="button" disabled={busy} onClick={()=>void signInAgain()}>Sign in again instead</button><button type="button" disabled={busy} onClick={onCancel}>Cancel</button></div>
-    {error&&<p role="alert">{error}</p>}
-  </div>;
-}
-
 export default function PendingConnections({propertyId}:{propertyId?:string}={}) {
-  const {user,signOut} = useAuth(), cache = useQueryClient(), id = useId();
+  const {user} = useAuth(), cache = useQueryClient(), id = useId();
   const observedLinked = useRef(new Set<string>());
+  const acceptTrigger = useRef<HTMLElement|null>(null);
+  const acceptInFlight = useRef(false);
   const discoveredIdentity = useRef('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(''), [failure, setFailure] = useState('');
+  const [ownerAccepted,setOwnerAccepted]=useState(false);
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
-  const [reauthConnection,setReauthConnection]=useState<Connection|null>(null);
   const identityKey=`${user?.uid||''}:${user?.email||''}:${user?.emailVerified===true}`;
   async function discover(force = false) {await runRelationshipDiscovery(identityKey,{force,maxPages:5});discoveredIdentity.current=identityKey;}
   const query = useQuery<ConnectionsResponse>({
@@ -102,7 +70,7 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
   const history = (data?.connections || []).filter(item => ['rejected', 'expired'].includes(item.status));
   const disabled = busy || query.isFetching || query.isError;
 
-  if (data?.emailVerified && !query.isError && !pending.length && !history.length && !targetNotice && !feedback && (!propertyId||!data.truncated)) return null;
+  if (data?.emailVerified && !query.isError && !pending.length && !history.length && !targetNotice && !feedback && !ownerAccepted && (!propertyId||!data.truncated)) return null;
 
   async function refresh() {
     try{await discover(true);}catch(error){setFailure(error instanceof Error?error.message:'Pending connections could not be refreshed.');return;}
@@ -110,18 +78,23 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
     if (!result.isError) await Promise.all(['userProperties', 'productHub'].map(key => cache.invalidateQueries({queryKey: [key]})));
   }
 
-  async function act(action: string, connection: Connection, afterReauth=false) {
-    if (busy || (!afterReauth && (query.isFetching || query.isError))) return;
+  async function act(action: string, connection: Connection) {
+    if (busy || query.isFetching || query.isError || action==='accept_owner_connection'&&acceptInFlight.current) return;
+    if(action==='accept_owner_connection')acceptInFlight.current=true;
     setBusy(true); setFailure(''); setFeedback('');
     try {
       const result = await connectionRequest(action, connection);
-      setFeedback(action==='accept_admin_invitation'?(result.status==='linked'?'Relationship accepted. Your authorized property is available.':'Acceptance recorded. Waiting for owner acceptance.'):action === 'accept_owner_connection' ? 'Owner connection accepted. Documentary ownership review remains separate.' : action === 'reject' ? 'Connection rejected.' : action === 'request_owner_verification' ? 'Ownership verification requested. An administrator must review the evidence.' : action === 'authorize_tenancy_invitation' ? 'Owner authorization recorded. The invitation is queued once delivery checks pass; the tenant must still accept.' : result.status === 'linked' ? 'Your tenancy has been connected successfully.' : 'Your acceptance has been recorded. Waiting for the property owner\u2019s approval.');
-      await Promise.all(['relationshipLinks', 'userProperties', 'productHub', 'allProperties', 'property'].map(key => cache.invalidateQueries({queryKey: [key]})));
+      if(action==='accept_owner_connection'){
+        if(result.success!==true||result.status!=='linked')throw new Error('The Owner connection was not confirmed. Refresh and try again.');
+        setOwnerAccepted(true);
+      } else setFeedback(action==='accept_admin_invitation'?(result.status==='linked'?'Relationship accepted. Your authorized property is available.':'Acceptance recorded. Waiting for owner acceptance.'):action === 'reject' ? 'Connection rejected.' : action === 'request_owner_verification' ? 'Ownership verification requested. An administrator must review the evidence.' : action === 'authorize_tenancy_invitation' ? 'Owner authorization recorded. The invitation is queued once delivery checks pass; the tenant must still accept.' : result.status === 'linked' ? 'Your tenancy has been connected successfully.' : 'Your acceptance has been recorded. Waiting for the property owner\u2019s approval.');
+      const refresh=['relationshipLinks', 'userProperties', 'productHub', 'allProperties', 'property'].map(key => cache.invalidateQueries({queryKey: [key]}));
+      if(action==='accept_owner_connection')await Promise.allSettled(refresh);
+      else await Promise.all(refresh);
     } catch (error) {
-      if(action==='accept_owner_connection'&&(error as {code?:string}).code==='RECENT_SIGN_IN_REQUIRED') {setReauthConnection(connection);return;}
       setFailure(error instanceof Error ? error.message : 'The connection could not be updated.');
       await query.refetch();
-    } finally {setBusy(false);}
+    } finally {if(action==='accept_owner_connection')acceptInFlight.current=false;setBusy(false);}
   }
 
   return <section id={propertyId?undefined:"pending-connections"} className={styles.connections} aria-labelledby={`${id}-heading`}>
@@ -163,13 +136,12 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
             {item.viewer === 'owner' && item.canAuthorizeInvitation && <p>This request needs your authorization before an invitation email can be sent.</p>}
             <div className={styles.connectionActions}>
               <button type="button" className={styles.connectionReject} disabled={disabled} onClick={() => void act('reject', item)}><X size={14} aria-hidden="true"/> Reject</button>
-              {item.adminIntake&&item.viewer==='candidate'&&!item.accepted&&<button type="button" className={ownership?styles.connectionSecondary:styles.connectionPrimary} disabled={disabled||!detailsOpen||!data?.emailVerified||item.acceptanceReady!==true} onClick={()=>void act('accept_admin_invitation',item)}>Accept {ownership?'Ownership':'Tenancy'}</button>}{canAcceptOwner&&<button type="button" className={styles.connectionPrimary} disabled={disabled||!!reauthConnection||!detailsOpen||!data?.emailVerified||item.acceptanceReady!==true} title={!detailsOpen?'View the connection details before accepting':!data?.emailVerified?'Verify your account email before accepting':item.acceptanceReady!==true?item.reviewNotice:undefined} onClick={()=>void act('accept_owner_connection',item)}><Check size={15} aria-hidden="true"/> Accept Owner Connection</button>}{canRequest && <button type="button" className={styles.connectionSecondary} disabled={disabled} onClick={() => void act('request_owner_verification', item)}><ShieldCheck size={15} aria-hidden="true"/> Request Ownership Verification</button>}
+              {item.adminIntake&&item.viewer==='candidate'&&!item.accepted&&<button type="button" className={ownership?styles.connectionSecondary:styles.connectionPrimary} disabled={disabled||!detailsOpen||!data?.emailVerified||item.acceptanceReady!==true} onClick={()=>void act('accept_admin_invitation',item)}>Accept {ownership?'Ownership':'Tenancy'}</button>}{canAcceptOwner&&<button type="button" className={styles.connectionPrimary} disabled={disabled||!detailsOpen||!data?.emailVerified||item.acceptanceReady!==true} title={!detailsOpen?'View the connection details before accepting':!data?.emailVerified?'Verify your account email before accepting':item.acceptanceReady!==true?item.reviewNotice:undefined} onClick={event=>{acceptTrigger.current=event.currentTarget;void act('accept_owner_connection',item);}}><Check size={15} aria-hidden="true"/> Accept Owner Connection</button>}{canRequest && <button type="button" className={styles.connectionSecondary} disabled={disabled} onClick={() => void act('request_owner_verification', item)}><ShieldCheck size={15} aria-hidden="true"/> Request Ownership Verification</button>}
               {canAccept && <button type="button" className={styles.connectionPrimary} disabled={disabled || !detailsOpen || !data?.emailVerified || item.acceptanceReady!==true} title={!detailsOpen ? 'Review the invitation before accepting' : undefined} onClick={() => void act('confirm_tenancy', item)}><Check size={15} aria-hidden="true"/> Accept Tenancy</button>}
               {item.viewer === 'owner' && item.canAuthorizeInvitation && <button type="button" className={styles.connectionSecondary} disabled={disabled || !detailsOpen} onClick={() => void act('authorize_tenancy_invitation', item)}><MailCheck size={15} aria-hidden="true"/> Authorize &amp; Send Invitation</button>}
               {canApprove && <button type="button" className={styles.connectionSecondary} disabled={disabled || !detailsOpen || item.acceptanceReady!==true} onClick={() => void act('approve_tenancy', item)}><Check size={15} aria-hidden="true"/> Approve Tenant Connection</button>}
 
             </div>
-            {reauthConnection?.id===item.id&&user&&<RecentSignInPrompt user={user} connection={item} signOut={signOut} onCancel={()=>setReauthConnection(null)} onVerified={async()=>{setReauthConnection(null);await act('accept_owner_connection',item,true);}}/>}
             {item.expiresAt && <p className={styles.connectionExpiry}><Clock3 size={14} aria-hidden="true"/> Expires <time dateTime={item.expiresAt}>{formatDisplayDate(item.expiresAt)}</time></p>}
             </div>
           </div>
@@ -180,5 +152,13 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
     {targetNotice&&<p className={styles.connectionFeedback} role="status">{targetNotice}</p>}
     {failure && <p className={styles.connectionError} role="alert">{failure}</p>}
     {feedback && <p className={styles.connectionFeedback} role="status">{feedback}</p>}
+    <AlertDialog open={ownerAccepted} onOpenChange={setOwnerAccepted}>
+      <AlertDialogContent className={styles.successDialog} onCloseAutoFocus={event=>{event.preventDefault();const target=acceptTrigger.current?.isConnected?acceptTrigger.current:document.querySelector<HTMLElement>('main button[aria-pressed="true"]');target?.focus();}}>
+        <svg className={styles.successIcon} viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29"/><path d="M18 33l10 10 19-21"/></svg>
+        <AlertDialogTitle className={styles.successTitle}>Owner Connection Accepted!</AlertDialogTitle>
+        <AlertDialogDescription className={styles.successDescription}>You are now connected to this property. The tenant has been notified.</AlertDialogDescription>
+        <AlertDialogAction className={styles.successDone} onClick={()=>setOwnerAccepted(false)}>Done</AlertDialogAction>
+      </AlertDialogContent>
+    </AlertDialog>
   </section>;
 }

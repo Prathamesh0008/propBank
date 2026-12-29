@@ -44,6 +44,8 @@ export interface AdminNotification {
   serviceImage?: string;
   inquiryType?: string;
   propertyType?: string;
+  bhk?: string;
+  structure?: string;
   requestVisit?: boolean;
   visitDate?: string;
   visitTime?: string;

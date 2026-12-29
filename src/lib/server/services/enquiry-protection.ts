@@ -13,7 +13,7 @@ export async function persistInquiry(request:Request,data:FirebaseFirestore.Docu
   const header=configured&&['cf-connecting-ip','x-real-ip'].includes(configured)?configured:'';
   const peer=header?(request.headers.get(header)||'unknown').slice(0,100):'shared-untrusted-ingress';
   const contact=String(data.userEmail||data.userPhone||'').trim().toLowerCase();
-  const fields=['type','propertyId','userId','userName','userEmail','userPhone','inquiryType','propertyType','requestVisit','visitDate','visitTime','message'];
+  const fields=['type','propertyId','userId','userName','userEmail','userPhone','inquiryType','propertyType','bhk','structure','requestVisit','visitDate','visitTime','message'];
   const fingerprint=hash(JSON.stringify(fields.map(key=>typeof data[key]==='string'?data[key].trim():data[key]??'')));
   const supplied=request.headers.get('Idempotency-Key');
   if(supplied&&!/^[a-zA-Z0-9_-]{16,128}$/.test(supplied))throw new ApiError(400,'Invalid enquiry idempotency key');
