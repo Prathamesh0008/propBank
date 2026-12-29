@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import {formatDisplayDateTime} from '@/lib/date-format';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -14,7 +14,7 @@ export default function AdminNotificationFeed({onUnreadCount,onViewProperty,stat
  const {user}=useAuth();
  const [cursor,setCursor]=useState(''),[pages,setPages]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const readLock=useRef(false);
- const query=useQuery({queryKey:['adminNotificationFeed',user?.uid,state,cursor],enabled:!!user,staleTime:60000,refetchOnWindowFocus:false,refetchInterval:60000,queryFn:()=>workflowRequest<{items:Notice[];unreadCount:number;nextCursor:string|null}>(`admin/notifications/feed?${new URLSearchParams({cursor,state})}`)});
+ const query=useQuery({queryKey:['adminNotificationFeed',user?.uid,state,cursor],enabled:!!user,staleTime:120000,refetchOnWindowFocus:false,refetchInterval:180000,refetchIntervalInBackground:false,queryFn:()=>workflowRequest<{items:Notice[];unreadCount:number;nextCursor:string|null}>(`admin/notifications/feed?${new URLSearchParams({cursor,state})}`)});
  useEffect(()=>{if(query.data)onUnreadCount(query.data.unreadCount);},[query.data,onUnreadCount]);
  useEffect(()=>{setCursor('');setPages([]);},[state]);
  useDataRefresh(['notifications','properties','tenants','agreements'],()=>void query.refetch());

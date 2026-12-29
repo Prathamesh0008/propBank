@@ -2,6 +2,7 @@
 import {useQueryClient} from '@tanstack/react-query';
 import {createContext,useContext,useEffect,useState,useRef,useCallback,type ReactNode} from 'react';
 import {apiFetch,loadAuthProfile,invalidateAuthProfile} from '@/lib/api-client';
+import {runRelationshipDiscovery,clearRelationshipDiscovery} from '@/lib/relationship-discovery';
 import {useToast} from '@/hooks/use-toast';
 import {ToastAction} from '@/ui/toast';
 import {auth,signOutUser} from '@/firebase';
@@ -45,7 +46,7 @@ export const AuthProvider=({children}:{children:ReactNode})=>{
       if(identity&&(force||key!==lastIdentityKey))invalidateAuthProfile(identity.uid);
       lastIdentityKey=key;
       const identityChanged=previousUID.current!==identity?.uid;
-      if(identityChanged){queryClient.clear();discoveredIdentity.current=undefined;publishedUID.current=undefined;}
+      if(identityChanged){queryClient.clear();clearRelationshipDiscovery();discoveredIdentity.current=undefined;publishedUID.current=undefined;}
       previousUID.current=identity?.uid;
       if(!firebaseUser){void privateFileSession.setUser(null);publishedUID.current=undefined;setUser(null);setProfileRole('');setProfileError('');setProfileStatus(identity?'unverified':'anonymous');setLoading(false);inFlight=undefined;return Promise.resolve(false);}
       if(publishedUID.current!==firebaseUser.uid){setLoading(true);setProfileStatus('checking');setUser(null);setProfileRole('');}
@@ -65,8 +66,8 @@ export const AuthProvider=({children}:{children:ReactNode})=>{
         void privateFileSession.setUser(firebaseUser);
         if(!valid())return false;
         publishedUID.current=firebaseUser.uid;setUser(firebaseUser);setProfileRole(data.role||'');setProfileStatus('complete');setLoading(false);
-        const discoveryKey=`${firebaseUser.uid}:${firebaseUser.email}`;
-        if(discoveredIdentity.current!==discoveryKey){discoveredIdentity.current=discoveryKey;void apiFetch('/api/relationship-links',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'discover'})}).catch(()=>{if(discoveredIdentity.current===discoveryKey)discoveredIdentity.current=undefined;});}
+        const discoveryKey=`${firebaseUser.uid}:${firebaseUser.email||''}:${firebaseUser.emailVerified===true}`;
+        if(discoveredIdentity.current!==discoveryKey){discoveredIdentity.current=discoveryKey;void runRelationshipDiscovery(discoveryKey,{maxPages:5}).catch(()=>{if(discoveredIdentity.current===discoveryKey)discoveredIdentity.current=undefined;});}
         return true;
       }).catch(()=>{if(valid()){setProfileError('Unable to load your account right now. Please try again.');setProfileStatus('unavailable');setLoading(false);}return false;}).finally(()=>{if(current===generation)inFlight=undefined;});
       inFlight={key,forced:force,promise};return promise;

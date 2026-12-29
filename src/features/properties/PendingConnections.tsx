@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2, ChevronDown, Clock3, RefreshCw, ShieldCheck, MailCheck, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { apiFetch } from '@/lib/api-client';
+import { runRelationshipDiscovery } from '@/lib/relationship-discovery';
 import { Link } from '@/lib/navigation';
 import { CONNECTION_LABELS, connectionPending, type ConnectionState } from '@/lib/relationship-link-state';
 import styles from './PendingConnections.module.css';
@@ -73,13 +74,13 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
   const [reauthConnection,setReauthConnection]=useState<Connection|null>(null);
   const identityKey=`${user?.uid||''}:${user?.email||''}:${user?.emailVerified===true}`;
-  async function discover() {for (let page = 0; page < 5; page++) if (!(await connectionRequest('discover')).truncated) break;discoveredIdentity.current=identityKey;}
+  async function discover(force = false) {await runRelationshipDiscovery(identityKey,{force,maxPages:5});discoveredIdentity.current=identityKey;}
   const query = useQuery<ConnectionsResponse>({
     queryKey: ['relationshipLinks', user?.uid, user?.email, user?.emailVerified, propertyId||'portfolio'], enabled: !!user,
-    staleTime: 30_000, retry: false, refetchOnWindowFocus: true,
-    // Each refresh fans out over canonical and legacy status queries. Keep
-    // mutation/focus/manual refresh, with a slower fallback for other devices.
-    refetchInterval: query => query.state.data?.connections.some(item => connectionPending(item.status)) ? 120_000 : false,
+    staleTime: 30_000, retry: false, refetchOnWindowFocus: false, refetchIntervalInBackground: false,
+    // Each refresh queries canonical and legacy status groups. Keep
+    // mutation/manual refresh, with a slower foreground fallback for other devices.
+    refetchInterval: query => query.state.data?.connections.some(item => connectionPending(item.status)) ? 300_000 : false,
     queryFn: async () => {
       if(discoveredIdentity.current!==identityKey)await discover();
       const response = await apiFetch('/api/relationship-links'+(propertyId?'?contextPropertyId='+encodeURIComponent(propertyId):''));
@@ -104,7 +105,7 @@ export default function PendingConnections({propertyId}:{propertyId?:string}={})
   if (data?.emailVerified && !query.isError && !pending.length && !history.length && !targetNotice && !feedback && (!propertyId||!data.truncated)) return null;
 
   async function refresh() {
-    try{await discover();}catch(error){setFailure(error instanceof Error?error.message:'Pending connections could not be refreshed.');return;}
+    try{await discover(true);}catch(error){setFailure(error instanceof Error?error.message:'Pending connections could not be refreshed.');return;}
     const result = await query.refetch();
     if (!result.isError) await Promise.all(['userProperties', 'productHub'].map(key => cache.invalidateQueries({queryKey: [key]})));
   }

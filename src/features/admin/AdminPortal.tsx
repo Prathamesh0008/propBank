@@ -53,7 +53,7 @@ const AdminPortal = () => {
   const [unreadCount,setUnreadCount]=useState<number|undefined>();
   const notificationGeneration=useRef(0);
   const overview=useQuery<{openRequests:number;unreadNotifications:number}>({queryKey:['adminOverview',user?.uid],enabled:!!user&&activeTab==='dashboard',staleTime:120000,refetchOnWindowFocus:false,retry:false,queryFn:async()=>{const response=await apiFetch('/api/admin/overview');const data=await response.json();if(!response.ok)throw Error(data.message||'Could not load overview');return data;}});
-  const notificationCount=useQuery<{unreadCount:number}>({queryKey:['adminNotificationCount',user?.uid],enabled:!!user&&(activeTab!=='notifications'||notificationView==='emails'),staleTime:60000,refetchInterval:60000,refetchOnWindowFocus:false,queryFn:async()=>{const response=await apiFetch('/api/admin/notifications/feed?countOnly=true');if(!response.ok)throw Error('Notification count unavailable');return response.json();}});
+  const notificationCount=useQuery<{unreadCount:number}>({queryKey:['adminNotificationCount',user?.uid],enabled:!!user&&(activeTab!=='notifications'||notificationView==='emails'),staleTime:120000,refetchInterval:300000,refetchIntervalInBackground:false,refetchOnWindowFocus:false,queryFn:async()=>{const response=await apiFetch('/api/admin/notifications/feed?countOnly=true');if(!response.ok)throw Error('Notification count unavailable');return response.json();}});
   useEffect(()=>{if(notificationCount.data)setUnreadCount(notificationCount.data.unreadCount);},[notificationCount.data]);
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -148,7 +148,7 @@ const AdminPortal = () => {
   }, []);
   const loadNotifications=async(unread:boolean)=>{
     const generation=++notificationGeneration.current;
-    try{const rows=await cache.fetchQuery<AdminNotification[]>({queryKey:['adminNotifications',user?.uid,unread],staleTime:120000,queryFn:async()=>{const response=await apiFetch(API_BASE_URL+'/admin/notifications?unread='+unread);if(!response.ok)throw Error('Could not load notifications');return response.json();}});if(generation!==notificationGeneration.current)return;setNotifications(rows);if(unread)setUnreadCount(rows.filter(row=>!row.isRead).length);}
+    try{const rows=await cache.fetchQuery<AdminNotification[]>({queryKey:['adminNotifications',user?.uid,unread],staleTime:120000,queryFn:async()=>{const response=await apiFetch(API_BASE_URL+'/admin/notifications?unread='+unread);if(!response.ok)throw Error('Could not load notifications');return response.json();}});if(generation!==notificationGeneration.current)return;setNotifications(rows);}
     catch{toast({title:'Notifications unavailable',description:'Refresh this section to retry.',variant:'destructive'});}
   };
   const fetchNotifications=()=>loadNotifications(true);

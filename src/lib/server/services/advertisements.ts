@@ -70,7 +70,7 @@ export async function listAdvertisements(request: Request, privateView=false) {
     return jsonResponse({success:true,items:rows.filter(row=>row.exists&&propertyAdvertisement(row.data())).map(row=>management(row.data()!)),limit:ADVERTISEMENT_LIMIT,activeLimit:ACTIVE_ADVERTISEMENT_LIMIT});
   }
   const rows=await collection().where('active','==',true).limit(ADVERTISEMENT_LIMIT+1).get();
-  return jsonResponse({success:true,items:rows.docs.map(row=>row.data()).filter(row=>propertyAdvertisement(row)&&!row.deleted&&row.image).slice(0,ACTIVE_ADVERTISEMENT_LIMIT).map(display)});
+  return jsonResponse({success:true,items:rows.docs.map(row=>row.data()).filter(row=>propertyAdvertisement(row)&&!row.deleted&&row.image).slice(0,ACTIVE_ADVERTISEMENT_LIMIT).map(display)},200,'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
 }
 
 export async function saveAdvertisement(request: Request, id?: string) {

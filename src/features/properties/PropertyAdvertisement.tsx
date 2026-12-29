@@ -10,10 +10,10 @@ function displayable(value:PropertyAdvertisementContent){
 }
 export default function PropertyAdvertisement(){
  const query=useQuery({queryKey:['publicAdvertisements'],queryFn:async({signal})=>{
-  const response=await fetch('/api/advertisements',{signal,cache:'no-store',credentials:'omit'});
+  const response=await fetch('/api/advertisements',{signal,credentials:'omit'});
   if(!response.ok)throw Error('Advertisements unavailable');
   const body=await response.json();return (Array.isArray(body.items)?body.items:[]).filter(displayable) as PropertyAdvertisementContent[];
- },staleTime:30000,refetchInterval:60000,refetchOnWindowFocus:true,retry:false});
+ },staleTime:5*60_000,refetchInterval:false,refetchOnWindowFocus:false,retry:false});
  const [index,setIndex]=useState(0),[motion,setMotion]=useState(false),[visible,setVisible]=useState(false),[hovered,setHovered]=useState(false),[focused,setFocused]=useState(false);
  const [ready,setReady]=useState<Set<string>>(()=>new Set());
  const [failed,setFailed]=useState<Set<string>>(()=>new Set());

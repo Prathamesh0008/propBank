@@ -34,15 +34,23 @@ export async function rentedProperties(request:Request){
  return jsonResponse({success:true,properties,nextCursor,pageCount:properties.length,candidatesInspected:inspected,coverageComplete:!nextCursor,searchMode:'bounded-substring'});
 }
 
+const UNREAD_COUNT_TTL_MS=30_000;
+const unreadCountCache=new Map<string,{value:number;expiresAt:number}>();
+export function invalidateAdminUnreadCount(uid?:string){if(uid)unreadCountCache.delete(uid);else unreadCountCache.clear();}
 export async function notificationFeed(request:Request){
  const user=await identity(request);requireAdmin(user);const db=getDatabase(),collection=db.collection(COLLECTIONS.adminNotifications),params=new URL(request.url).searchParams,cursor=params.get('cursor')||'';
  if(cursor&&!reference(cursor))throw new ApiError(400,'Invalid cursor');
- const unreadCount=async()=>{const [total,read,personal,personalRead]=await Promise.all([collection.count().get(),collection.where('readByUIDs','array-contains',user.uid).count().get(),collection.where('participantReminder','==',true).count().get(),collection.where('participantReminder','==',true).where('readByUIDs','array-contains',user.uid).count().get()]);return Math.max(0,total.data().count-personal.data().count-read.data().count+personalRead.data().count);};
+ const unreadCount=async()=>{
+  const cached=unreadCountCache.get(user.uid);if(cached&&cached.expiresAt>Date.now())return cached.value;
+  const [total,read,personal,personalRead]=await Promise.all([collection.count().get(),collection.where('readByUIDs','array-contains',user.uid).count().get(),collection.where('participantReminder','==',true).count().get(),collection.where('participantReminder','==',true).where('readByUIDs','array-contains',user.uid).count().get()]);
+  const value=Math.max(0,total.data().count-personal.data().count-read.data().count+personalRead.data().count);
+  unreadCountCache.set(user.uid,{value,expiresAt:Date.now()+UNREAD_COUNT_TTL_MS});return value;
+ };
  if(request.method==='GET'&&params.get('countOnly')==='true')return jsonResponse({success:true,unreadCount:await unreadCount()});
  if(request.method==='POST'){
   const body=await readObject(request,4096);if(body.action!=='mark_all_read'||Object.keys(body).some(k=>!['action','cursor','cutoff'].includes(k))||body.cursor&&!reference(String(body.cursor)))throw new ApiError(400,'Invalid notification action');
   const cutoff=body.cutoff?new Date(String(body.cutoff)):new Date();if(!Number.isFinite(cutoff.getTime())||cutoff.getTime()>Date.now()+1000)throw new ApiError(400,'Invalid cutoff');let count=0,next:string|null=null;
-  await db.runTransaction(async tx=>{count=0;let q=collection.orderBy('__name__').limit(200);if(body.cursor)q=q.startAfter(String(body.cursor));const page=await tx.get(q);next=page.docs.length===200?page.docs.at(-1)!.id:null;for(const doc of page.docs){const n=doc.data(),read=Array.isArray(n.readByUIDs)?n.readByUIDs:[];if(n.participantReminder===true||read.includes(user.uid)||new Date(s(wireValue(n.timestamp))).getTime()>cutoff.getTime())continue;tx.update(doc.ref,{readByUIDs:[...read,user.uid],updatedAt:new Date()});count++;}});return jsonResponse({success:true,updated:count,mayHaveMore:!!next,nextCursor:next,cutoff:cutoff.toISOString()});
+  await db.runTransaction(async tx=>{count=0;let q=collection.orderBy('__name__').limit(200);if(body.cursor)q=q.startAfter(String(body.cursor));const page=await tx.get(q);next=page.docs.length===200?page.docs.at(-1)!.id:null;for(const doc of page.docs){const n=doc.data(),read=Array.isArray(n.readByUIDs)?n.readByUIDs:[];if(n.participantReminder===true||read.includes(user.uid)||new Date(s(wireValue(n.timestamp))).getTime()>cutoff.getTime())continue;tx.update(doc.ref,{readByUIDs:[...read,user.uid],updatedAt:new Date()});count++;}});invalidateAdminUnreadCount(user.uid);return jsonResponse({success:true,updated:count,mayHaveMore:!!next,nextCursor:next,cutoff:cutoff.toISOString()});
  }
  const state=params.get('state')||'all';if(!['all','unread','read'].includes(state))throw new ApiError(400,'Invalid notification filter');
  let query:FirebaseFirestore.Query=collection.orderBy('timestamp','desc').limit(25);if(cursor){const anchor=await collection.doc(cursor).get();if(!anchor.exists)throw new ApiError(400,'Notification cursor no longer exists');query=query.startAfter(anchor);}

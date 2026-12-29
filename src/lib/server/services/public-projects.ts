@@ -47,6 +47,13 @@ async function scanProjectMatches(base:FirebaseFirestore.Query,params:URLSearchP
  }
  return {results,last,hasMore};
 }
+let projectSortIndexCache:{ready:boolean;expiresAt:number}|null=null;
+async function isProjectSortIndexReady(){
+ if(projectSortIndexCache&&projectSortIndexCache.expiresAt>Date.now())return projectSortIndexCache.ready;
+ const ready=(await getDatabase().collection('siteSettings').doc('project_sort_index_v1').get()).data()?.ready===true;
+ projectSortIndexCache={ready,expiresAt:Date.now()+(ready?300_000:60_000)};
+ return ready;
+}
 export async function searchProjects(request:Request){
  const params=new URL(request.url).searchParams,sort=params.get('sort')||'reference';
  if(sort==='reference'){
@@ -55,7 +62,7 @@ export async function searchProjects(request:Request){
   const {results,last,hasMore}=await scanProjectMatches(base,params,cursor);return jsonResponse({success:true,projects:results.map(p=>searchResult(p,params)),hasMore,nextCursor:hasMore?last:null,order:'reference',cursorMode:true});
  }
  if(!['name','name_desc','price','price_desc'].includes(sort))throw new ApiError(400,'Invalid sort');
- const ready=(await getDatabase().collection('siteSettings').doc('project_sort_index_v1').get()).data()?.ready===true;
+ const ready=await isProjectSortIndexReady();
  if(ready){
   const field=sort.startsWith('name')?'projectSortName':'projectSortPrice',direction=sort.endsWith('_desc')?'desc':'asc',cursor=params.get('cursor')||'';let key='';
   if(Number(params.get('page')||1)>1&&!cursor)throw new ApiError(409,'Project search changed. Restart your search.');

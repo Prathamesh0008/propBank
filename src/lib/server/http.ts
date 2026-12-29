@@ -23,8 +23,8 @@ export function dependencyDiagnostic(error:unknown){
 }
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-ID, Idempotency-Key' };
-export function jsonResponse(body: unknown, status = 200) {
-    return new Response(`${JSON.stringify(projectFiles(body))}\n`, { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control':'private, no-store' } });
+export function jsonResponse(body: unknown, status = 200, cacheControl = 'private, no-store') {
+    return new Response(`${JSON.stringify(projectFiles(body))}\n`, { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': cacheControl } });
 }
 export function plainError(message: string, status: number) {
   return new Response(`${message}\n`, { status, headers: { ...cors, 'Content-Type':'text/plain; charset=utf-8', 'X-Content-Type-Options':'nosniff' } });

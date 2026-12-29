@@ -24,7 +24,7 @@ export async function heroConfiguration(request:Request,management=false){
  if(management)await admin(request);
  const snapshot=await config().get(),data=snapshot.data();
  if(management){const original=await main().get();const slides=await Promise.all(((data?.slides||defaults(original.data())) as HeroSlide[]).map(async slide=>{if(!slide.propertyId)return slide;const property=(await getDatabase().collection('properties').doc(slide.propertyId).get()).data();return {...slide,propertyLabel:property?publicPropertyTitle(property)+(property.city?' — '+String(property.city):''):'Property unavailable — choose another'};}));return jsonResponse({success:true,version:data?.version||0,slides});}
- if(!data||!data.slides?.length)return jsonResponse({success:true,configured:false,slides:[]});
+ if(!data||!data.slides?.length)return jsonResponse({success:true,configured:false,slides:[]},200,'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
  const slides=[],active=((data.slides||[]) as HeroSlide[]).filter(slide=>slide.active);
  const propertyIds=[...new Set(active.map(slide=>slide.propertyId).filter(Boolean))];
  const properties=new Map(await Promise.all(propertyIds.map(async id=>[id,(await getDatabase().collection('properties').doc(id).get()).data()] as const)));
@@ -36,7 +36,7 @@ export async function heroConfiguration(request:Request,management=false){
   const original=HERO_DEFAULT_IMAGES.find(image=>image.src===slide.imageUrl);
   slides.push({id:slide.id,imageUrl:slide.imageUrl,title:eligible?publicPropertyTitle(property):'Featured property architecture',href:eligible?'/property/'+encodeURIComponent(slide.propertyId):'',...(original?{desktop:original.desktop,mobile:original.mobile}:{})});
  }
- return jsonResponse({success:true,configured:true,slides});
+ return jsonResponse({success:true,configured:true,slides},200,'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
 }
 export async function uploadHeroImage(request:Request){
  const user=await admin(request);

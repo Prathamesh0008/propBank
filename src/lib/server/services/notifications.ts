@@ -15,6 +15,7 @@ import { model, storeModel, wireModel, stringValue as s, type RecordData } from 
 import { identity, propertyMember, readModel, readObject, knownFields, parseRFC3339, firestoreTime, goTimeString, epoch } from './domain-contracts';
 import { getProperty } from './properties';
 import { getUser } from './users';
+import { invalidateAdminUnreadCount } from './admin-directories';
 import { bestEffort, escapeHtml } from './property-effects';
 import {brandedEmail,dispatchEmailOutbox,stageUserEvent,dispatchNotificationIntents,type TransactionalEmailEvent} from './transactional-email';
 import { inquiryMailEvent } from './group2-mail';
@@ -126,6 +127,7 @@ export async function readNotification(request:Request,id:string) {
   if(Number(request.headers.get('Content-Length'))>0)try{const req=knownFields(await readObject(request),['action']);if(req.action==='unarchive')archive=false;}catch{/* Go ignores malformed optional bodies. */}
   const now=new Date();const action=archive?'archived':'unarchived';
   await getDatabase().runTransaction(async tx=>{const ref=collection().doc(id),doc=await tx.get(ref);if(!doc.exists)throw new ApiError(404,'Notification not found');const read=Array.isArray(doc.data()?.readByUIDs)?doc.data()!.readByUIDs:[];tx.update(ref,{readByUIDs:archive?Array.from(new Set([...read,actor.uid])):read.filter((uid:string)=>uid!==actor.uid),archiveHistory:FieldValue.arrayUnion({action,timestamp:now,actorUID:actor.uid}),updatedAt:now});});
+  invalidateAdminUnreadCount(actor.uid);
   return jsonResponse({message:`Notification ${action}`,id,action});
 }
 export async function remarksNotification(request:Request,id:string) {
@@ -141,5 +143,5 @@ export async function remarksNotification(request:Request,id:string) {
   return jsonResponse({success:true,message:'Admin remarks updated successfully',id,remarks,adminImage});
 }
 export async function deleteNotification(request:Request,id:string) {
-  requireAdmin(await identity(request));await collection().doc(id).delete();return jsonResponse({message:'Notification deleted successfully',id});
+  requireAdmin(await identity(request));await collection().doc(id).delete();invalidateAdminUnreadCount();return jsonResponse({message:'Notification deleted successfully',id});
 }

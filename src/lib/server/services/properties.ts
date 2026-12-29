@@ -64,7 +64,7 @@ export async function getProperty(id:string):Promise<RecordData|null> {
   recordRead('property_detail',doc.exists?1:0);
   return doc.exists?fromDocument(doc):null;
 }
-const listResponse=(rows:RecordData[],extra:RecordData={})=>jsonResponse({success:true,properties:rows.length?rows:null,count:rows.length,...extra});
+const listResponse=(rows:RecordData[],extra:RecordData={},cacheControl='private, no-store')=>jsonResponse({success:true,properties:rows.length?rows:null,count:rows.length,...extra},200,cacheControl);
 function available(property:RecordData,raw:RecordData) {
   return publicListing({...property,isSold:raw.isSold,isRented:raw.isRented});
 }
@@ -75,11 +75,14 @@ function publicCategories(params:URLSearchParams):string[] {
   return [...new Set(value.split(',').map(value=>{const category=parsePropertyCategory(value);if(!category)throw new ApiError(400,'Invalid property category');return category;}))];
 }
 function matchesPublicCategory(categories:readonly string[],property:RecordData){return !categories.length||categories.includes(parsePropertyCategory(property.propertyCategory)||parsePropertyCategory(property.propertyType)||'');}
+const SITE_SETTINGS_TTL_MS=60_000;
+let siteSettingsCache:{value:RecordData;expiresAt:number}|null=null;
 async function siteSettings():Promise<RecordData|null> {
+  if(siteSettingsCache&&siteSettingsCache.expiresAt>Date.now())return siteSettingsCache.value;
   const defaults={quote:'Manage your properties and plan visits with ease',quoteAuthor:'',heroTitle:'Your Smart Hub for Property Management',heroSubtitle:'Manage, list your properties and find your dream houseâ€” all in one platform',announcementText:'',isAnnouncementActive:false,bannerImages:[]};
   try {
     const doc=await getDatabase().collection(COLLECTIONS.siteSettings).doc(SITE_SETTINGS_DOCUMENT).get();
-    if (!doc.exists) return defaults;
+    if (!doc.exists) {siteSettingsCache={value:defaults,expiresAt:Date.now()+SITE_SETTINGS_TTL_MS};return defaults;}
     const data=doc.data() || {};
     const result:RecordData={};
     for (const key of ['quote','quoteAuthor','heroTitle','heroSubtitle','announcementText']) {
@@ -88,7 +91,9 @@ async function siteSettings():Promise<RecordData|null> {
     }
     if (data.isAnnouncementActive!=null && typeof data.isAnnouncementActive!=='boolean') return null;
     if (data.bannerImages!=null && (!Array.isArray(data.bannerImages)||data.bannerImages.some(v=>typeof v!=='string'))) return null;
-    return {...result,isAnnouncementActive:data.isAnnouncementActive??false,bannerImages:data.bannerImages??[]};
+    const value={...result,isAnnouncementActive:data.isAnnouncementActive??false,bannerImages:data.bannerImages??[]};
+    siteSettingsCache={value,expiresAt:Date.now()+SITE_SETTINGS_TTL_MS};
+    return value;
   } catch { return defaults; }
 }
 export async function listProperties(request:Request) {

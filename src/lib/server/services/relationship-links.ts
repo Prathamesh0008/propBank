@@ -284,7 +284,8 @@ export async function listRelationshipLinks(request: Request) {
     return jsonResponse({success: true, links: result});
   }
   // Read legacy states without a startup migration; actual transitions persist
-  // only canonical states. History cannot crowd pending rows out of the query.
+  // only canonical states. Each status has its own bounded lane so terminal
+  // history cannot crowd actionable invitations out of the result.
   const states = [...CONNECTION_STATES, 'awaiting_owner_request', 'awaiting_owner_approval', 'awaiting_confirmation', 'awaiting_admin_verification'];
   const [candidatePages, invitationPages] = await Promise.all([
     Promise.all(states.map(status => links().where('candidateUID', '==', user.uid).where('status', '==', status).limit(100).get())),

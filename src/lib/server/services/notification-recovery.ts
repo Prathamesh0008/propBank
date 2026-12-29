@@ -16,7 +16,10 @@ export async function recoveryEndpoint(request:Request){
  // always have recoveryAt; the checkpoint never skips equal timestamps.
  const previous=(await state.get()).data()||{};let next=String(previous.legacyCursor||''),complete=previous.legacyComplete===true;
  if(!complete){let query=collection.orderBy('__name__').limit(10);if(next)query=query.startAfter(next);const page=await query.get();for(const doc of page.docs){report.legacyScanned++;const v=doc.data();if(['pending','failed','sending'].includes(v.status)&&!v.recoveryAt){try{await db.runTransaction(async tx=>{const fresh=await tx.get(doc.ref),value=fresh.data();if(value&&!value.recoveryAt&&['pending','failed','sending'].includes(value.status))tx.update(doc.ref,{recoveryAt:value.nextRetryAt||value.deliveryLeaseUntil||now});});}catch{report.failed++;break;}}next=doc.id;}complete=page.docs.length<10&&report.failed===0;}
- await state.set({kind:'recovery_monitor',lastRunAt:now,...(report.failed===0?{lastSuccessfulRunAt:now}:{}),report,legacyCursor:next,legacyComplete:complete},{merge:true});
+ const lastHeartbeat=previous.lastRunAt?new Date(wireValue(previous.lastRunAt) as string).getTime():0;
+ const idle=report.attempted===0&&report.legacyScanned===0&&report.failed===0&&previous.legacyComplete===true&&complete===true;
+ const heartbeatDue=!Number.isFinite(lastHeartbeat)||now.getTime()-lastHeartbeat>=60*60*1000;
+ if(!idle||heartbeatDue)await state.set({kind:'recovery_monitor',lastRunAt:now,...(report.failed===0?{lastSuccessfulRunAt:now}:{}),report,legacyCursor:next,legacyComplete:complete},{merge:true});
  return jsonResponse({success:true,...report,legacyComplete:complete});
 }
 export async function recoveryOverview(request:Request){requireAdmin(await identity(request));const collection=getDatabase().collection(COLLECTIONS.emailDeliveries||'email_deliveries'),counts:Record<string,number>={};

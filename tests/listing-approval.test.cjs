@@ -23,6 +23,17 @@ test('new owner listings remain pending and private until administrator approval
  const stored=app.state.properties[p.id];assert.equal(stored.moderationReviewerUID,'admin');assert.ok(stored.moderationReviewedAt instanceof Date);assert.equal(stored.moderationHistory.length,2);assert.equal(stored.moderationHistory[1].action,'approve');
  const publicBody=await(await read(app,p.id)).json();assert.ok(!('moderationHistory' in publicBody.property));
 });
+test('public property list and search are never cached across visibility revocation',async()=>{
+ const app=setup(),p=await submit(app);
+ assert.equal((await decision(app,p.id,'approve')).status,200);
+ for(const [path,url] of [['properties','/properties'],['properties/search','/properties/search?q=Review']]){
+  const first=await route(app,path).GET(request(url));
+  assert.equal(first.headers.get('Cache-Control'),'private, no-store');
+  assert.ok(((await first.json()).properties||[]).some(row=>row.id===p.id));
+ }
+ app.state.properties[p.id].moderationStatus='rejected';
+ await hidden(app,p.id);
+});
 
 test('rejection/change requests require reasons and owner edits resubmit while preserving history',async()=>{
  for(const action of ['reject','request_changes']){
