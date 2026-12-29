@@ -151,20 +151,17 @@ test('All Properties shows category-specific BHK and Structure multi-select drop
  assert.match(p.text(),/Office, Shop/);
  p.find(n=>n.type==='form')[0].props.onSubmit({preventDefault(){}});await p.settle();
  assert.equal(p.params().has('bhk'),false);assert.equal(p.params().get('structure'),'Office,Shop');assert.equal(p.calls.at(-1).structure,'Office,Shop');
- // Close via Escape & open advanced filters to verify no duplicate Property category
+ // Close via Escape and verify More filters / advanced filters section is removed
  p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure')[0].props.onClick();p.render();
  p.find(n=>typeof n.props?.onKeyDown==='function')[0].props.onKeyDown({key:'Escape',stopPropagation(){}});p.render();
  assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure')[0].props['aria-expanded'],false);
- p.find(n=>n.type==='button'&&n.props['aria-controls']==='search-advanced-filters')[0].props.onClick();p.render();
- assert.equal(p.find(n=>n.type==='legend'&&n.props?.children==='Property category').length,0);
- assert.equal(p.find(n=>n.type==='legend'&&n.props?.children==='Listing purpose').length,1);
- p.find(n=>n.type==='select'&&n.props['aria-label']==='Property category')[0].props.onChange({target:{value:''}});p.render();
+ assert.equal(p.find(n=>n.type==='button'&&n.props['aria-controls']==='search-advanced-filters').length,0);
+ assert.equal(p.find(n=>n.props?.id==='search-advanced-filters').length,0);
+ assert.doesNotMatch(p.text(),/More filters|Hide filters|Apply filters|Filters apply when you search/);
+ p.button('Clear filters').props.onClick();await p.settle();assert.equal(p.params().toString(),'type=rent');
+ assert.equal(p.button('Clear filters'),undefined);
  assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='BHK').length,0);
  assert.equal(p.find(n=>n.type==='button'&&n.props['aria-label']==='Property structure').length,0);
- p.find(n=>n.type==='input'&&n.props.type==='checkbox')[0].props.onChange({target:{checked:true}});p.render();
- p.button('Apply filters').props.onClick();await p.settle();
- assert.equal(p.params().get('types'),'buy');
- p.button('Clear filters').props.onClick();await p.settle();assert.equal(p.params().toString(),'type=rent');
  // Industrial URL restoration shows all 4 canonical structures
  p.changeURL('type=rent&categories=industrial&structure=Unit,Shed');await p.settle();
  assert.match(p.text(),/Unit, Shed/);

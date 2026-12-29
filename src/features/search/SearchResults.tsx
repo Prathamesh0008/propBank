@@ -55,7 +55,6 @@ import {
   Maximize,
   Loader2,
   ArrowUpRight,
-  SlidersHorizontal,
   X,
   ArrowRight,
 } from "lucide-react";
@@ -115,7 +114,6 @@ const SearchResults = () => {
 
   const enquiryInFlight = useRef(false);
 
-  const [showFilters, setShowFilters] = useState(false);
   const [openMenu, setOpenMenu] = useState<'bhk' | 'structure' | null>(null);
 
   const [cursors, setCursors] =
@@ -387,8 +385,6 @@ const SearchResults = () => {
   const searchType = filters.type;
   const searchQuery = filters.query;
   const selectedCategories = filters.categories;
-  const selectedListingTypes = filters.kinds;
-  const selectedProjectCondition = filters.condition;
 
   const selectedCategory =
     selectedCategories.length === 1
@@ -415,8 +411,8 @@ const SearchResults = () => {
 
   const filterCount =
     selectedCategories.length +
-    selectedListingTypes.length +
-    Number(Boolean(selectedProjectCondition)) +
+    filters.kinds.length +
+    Number(Boolean(filters.condition)) +
     Number(
       Boolean(
         filters.min ||
@@ -829,33 +825,9 @@ const SearchResults = () => {
             </button>
           </form>
 
-          {/* Filter Toolbar */}
-          <div className={styles.toolbar}>
-            <button
-              type="button"
-              className={styles.filterToggle}
-              onClick={() => setShowFilters(value => !value)}
-              aria-expanded={showFilters}
-              aria-controls="search-advanced-filters"
-            >
-              <SlidersHorizontal size={17} />
-
-              {showFilters
-                ? 'Hide filters'
-                : 'More filters'}
-
-              {filterCount
-                ? ` (${filterCount})`
-                : ''}
-            </button>
-
-            <span className={styles.toolbarTip}>
-              Filters apply when you search. Results are
-              loaded in pages.
-            </span>
-
-            {(filterCount > 0 ||
-              Boolean(searchQuery.trim())) && (
+          {(filterCount > 0 ||
+            Boolean(searchQuery.trim())) && (
+            <div className={styles.toolbar}>
               <button
                 type="button"
                 className={styles.clear}
@@ -863,91 +835,6 @@ const SearchResults = () => {
               >
                 <X size={14} />
                 Clear filters
-              </button>
-            )}
-          </div>
-
-          {/* Advanced Filters */}
-          {showFilters && (
-            <div
-              id="search-advanced-filters"
-              className={styles.filters}
-            >
-              <label>
-                Project condition
-
-                <select
-                  value={selectedProjectCondition}
-                  onChange={event =>
-                    updateFilter(
-                      'condition',
-                      event.target.value
-                    )
-                  }
-                >
-                  <option value="">
-                    All conditions
-                  </option>
-
-                  <option value="New Project">
-                    New project
-                  </option>
-
-                  <option value="Ready Project">
-                    Ready project
-                  </option>
-
-                  <option value="Preleased">
-                    Pre-Leased investments
-                  </option>
-                </select>
-              </label>
-
-              <fieldset className={styles.filterGroup}>
-                <legend>Listing purpose</legend>
-
-                <div className={styles.filterOptions}>
-                  {(['buy', 'rent'] as const).map(type => (
-                    <label
-                      key={type}
-                      className={styles.checkOption}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedListingTypes.includes(
-                          type
-                        )}
-                        onChange={event =>
-                          updateFilter(
-                            'kinds',
-
-                            event.target.checked
-                              ? [
-                                  ...selectedListingTypes,
-                                  type,
-                                ]
-                              : selectedListingTypes.filter(
-                                  value => value !== type
-                                )
-                          )
-                        }
-                      />
-
-                      {type === 'buy'
-                        ? 'For sale'
-                        : 'For rent'}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-
-              <button
-                className={styles.applyFilters}
-                type="button"
-                onClick={() => applyFilters()}
-              >
-                Apply filters
-                <ArrowRight size={16} />
               </button>
             </div>
           )}
