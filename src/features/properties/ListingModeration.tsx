@@ -1,6 +1,4 @@
 "use client";
-import {formatDisplayDateTime} from '@/lib/date-format';
-
 
 import {useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
@@ -32,7 +30,7 @@ export default function ListingModeration({property,admin=false}:{property:Listi
     }catch(e){setError(e instanceof Error?e.message:'Listing decision failed');}finally{setBusy(false);}
   }
   return <div className="space-y-2 mt-2">
-    <Badge variant="outline">Listing: {status.replaceAll('_',' ')}</Badge>
+    <Badge variant="outline">Listing: {status.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}</Badge>
     {current.moderationReason&&<p className="text-sm">Review reason: {current.moderationReason}</p>}
     {admin&&['pending_review','unreviewed'].includes(status)&&<>
       <Textarea aria-label="Listing review reason" placeholder="Reason (required for rejection or changes)" maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/>
@@ -47,6 +45,5 @@ export default function ListingModeration({property,admin=false}:{property:Listi
       <Button variant="outline" disabled={busy} onClick={()=>decide('resubmit')}>Resubmit listing</Button>
     </>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-    {admin&&!!current.moderationHistory?.length&&<details><summary>Listing decision history</summary><ul>{current.moderationHistory.map((entry,index)=><li key={index}>{entry.action.replaceAll('_',' ')} / {entry.actorUID} / {formatDisplayDateTime(entry.at)}{entry.reason?` / ${entry.reason}`:''}</li>)}</ul></details>}
   </div>;
 }

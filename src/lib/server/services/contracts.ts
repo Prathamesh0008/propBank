@@ -21,7 +21,7 @@ function tenantLinkValues(name: string, input: RecordData): RecordData {
   if(name==='RentScheduleItem')return 'months' in input?{months:typedValue('string',input.months,true,'RentScheduleItem.months')}:{};
   if(['CreateAdminNotificationRequest','AdminNotification'].includes(name)){
     const out:RecordData={};
-    for(const key of ['bhk','structure']){
+    for(const key of ['bhk','structure','location']){
       if(key in input&&input[key]!==undefined&&input[key]!==null&&input[key]!==''){
         out[key]=typedValue('string',input[key],true,`${name}.${key}`);
       }

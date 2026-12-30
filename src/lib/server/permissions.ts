@@ -45,6 +45,11 @@ export function isPropertyTenant(user: AuthenticatedUser, property: PropertyRela
   ));
 }
 
+/** Editing a Tenant submission never establishes documentary ownership. */
+export function isTenantSubmittedPropertyManager(user: AuthenticatedUser, property: PropertyRelationships) {
+  return property.createdAs === 'tenant' && property.submittedByUID === user.uid && isPropertyTenant(user, property);
+}
+
 export function requirePropertyMember(user: AuthenticatedUser, property: PropertyRelationships) {
   if (user.role !== 'admin' && user.uid !== authorizedOwnerUID(property) && !isPropertyTenant(user, property)) {
     throw new AccessError(403, 'Property access required');

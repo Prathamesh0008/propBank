@@ -1,2 +1,175 @@
-.panel{margin-bottom:1.5rem;border:1px solid var(--pb-line,#d4d0c5);background:var(--pb-chalk,#f8f6f0);padding:1.25rem}.heading,.searchRow,.confirmation{display:flex;align-items:center;justify-content:space-between;gap:1rem}.heading h2{font-size:1.25rem;font-weight:600}.eyebrow{margin:0 0 .25rem;color:var(--pb-clay,#a25c42);font-size:.72rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase}.searchRow{margin-top:1rem;align-items:end}.field{display:grid;gap:.35rem;flex:1;font-size:.8rem;font-weight:600}.field input,.field select{min-height:2.5rem;border:1px solid var(--pb-line,#d4d0c5);border-radius:.25rem;background:#fff;padding:.55rem .7rem;color:var(--pb-ink,#242b28)}.results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:1rem}.result,.selected{display:grid;gap:.2rem;border:1px solid var(--pb-line,#d4d0c5);background:#fff;padding:.75rem;text-align:left}.selected{border-color:var(--pb-clay,#a25c42);box-shadow:inset 3px 0 var(--pb-clay,#a25c42)}.result span,.selected span,.result small,.selected small{overflow:hidden;text-overflow:ellipsis;color:var(--pb-slate,#565c56);font-size:.75rem}.actions{margin-top:1rem;border-top:1px solid var(--pb-line,#d4d0c5);padding-top:1rem}.confirmation{justify-content:flex-start;flex-wrap:wrap}.confirmation span{font-size:.82rem}.active{color:#356044}.inactive,.error{color:#9c3530}.actionGrid{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1rem}.actionGrid>div{border-left:2px solid var(--pb-line,#d4d0c5);padding-left:1rem}.actionGrid h3{font-weight:600}.actionGrid p{margin:.35rem 0 .75rem;color:var(--pb-slate,#565c56);font-size:.82rem}.note{font-size:12px!important}.error{margin-top:.75rem;font-size:.85rem}@media(max-width:760px){.searchRow{align-items:stretch;flex-direction:column}.searchRow button{width:100%}.results,.actionGrid{grid-template-columns:1fr}.confirmation{align-items:flex-start;flex-direction:column;gap:.25rem}}
-.panel{background:white;border:0;border-block:1px solid var(--pb-limestone);padding:20px 0}.eyebrow{color:var(--pb-bronze)}.selected{border-color:var(--pb-forest);box-shadow:inset 2px 0 var(--pb-forest)}
+/* PropBank Admin — Property Operations Panel */
+.panel {
+  margin-bottom: 1.5rem;
+  background: #ffffff;
+  border: 0;
+  border-block: 1px solid #e5e8ee;
+  padding: 20px 0;
+  font-family: var(--pb-ui, var(--font-manrope), system-ui, sans-serif);
+}
+
+.heading,
+.searchRow,
+.confirmation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.heading h2 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.eyebrow {
+  margin: 0 0 4px;
+  color: #9a6f30;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.searchRow {
+  margin-top: 14px;
+  align-items: flex-end;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  color: #344054;
+}
+
+.field input,
+.field select {
+  min-height: 40px;
+  border: 1px solid #d2d7e0;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 6px 12px;
+  color: #0f172a;
+  font-size: 13.5px;
+}
+
+.results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.result,
+.selected {
+  display: grid;
+  gap: 3px;
+  border: 1px solid #e5e8ee;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 10px 12px;
+  text-align: left;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.result:hover {
+  background: #f8f9fc;
+  border-color: #c5ccd8;
+}
+
+.selected {
+  border-color: #9a6f30;
+  box-shadow: inset 3px 0 0 #9a6f30;
+  background: #fcfaf6;
+}
+
+.result span,
+.selected span,
+.result small,
+.selected small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #667085;
+  font-size: 12px;
+}
+
+.actions {
+  margin-top: 16px;
+  border-top: 1px solid #e5e8ee;
+  padding-top: 16px;
+}
+
+.confirmation {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.confirmation span {
+  font-size: 13px;
+}
+
+.active {
+  color: #0c5a40;
+}
+
+.inactive,
+.error {
+  color: #9a2520;
+}
+
+.actionGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.actionGrid > div {
+  border-left: 2px solid #e5e8ee;
+  padding-left: 16px;
+}
+
+.actionGrid h3 {
+  font-weight: 600;
+  font-size: 14.5px;
+  color: #0f172a;
+}
+
+.actionGrid p {
+  margin: 4px 0 12px;
+  color: #667085;
+  font-size: 13px;
+}
+
+.note {
+  font-size: 12px !important;
+}
+
+.error {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .searchRow {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .searchRow button {
+    width: 100%;
+  }
+  .results,
+  .actionGrid {
+    grid-template-columns: 1fr;
+  }
+  .confirmation {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+}

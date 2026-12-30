@@ -13,9 +13,13 @@ import {matchesAdminPropertySection,adminAvailability,confirmedAdminTenants,type
 import {adminPropertyDirectory} from "@/lib/admin-property-directory";
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "@/lib/navigation";
+import { useSearchParams as useNextSearchParams } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
-import { Building2, Users, AlertCircle, Archive, Settings2, MessageSquareText, CalendarDays, Handshake, LayoutDashboard, Bell, ClipboardCheck, KeyRound, DoorOpen } from "lucide-react";
+import { Building2, Users, AlertCircle, Archive, Settings2, MessageSquareText, CalendarDays, Handshake, LayoutDashboard, Bell, ClipboardCheck, KeyRound, DoorOpen, Menu, X } from "lucide-react";
+import { Link } from "@/lib/navigation";
+import BrandLogo from "@/features/brand/BrandLogo";
+import { AdminSidebarAccount } from "./AdminSidebarAccount";
 import styles from "./AdminPortal.module.css";
 import { uploadBase64Image } from "@/services/uploadService";
 import { useAllProperties } from "../../hooks/useProperties";
@@ -45,13 +49,47 @@ const AdminEmailDeliveries=dynamic(()=>import('./AdminEmailDeliveries'));
 const AdminProjects=dynamic(()=>import('./AdminProjects'));
 const propertySections:Record<string,AdminPropertySection>={properties:'all',approvals:'pending',available:'available',archived:'archived'};
 const navigation=[{heading:'OVERVIEW',items:[['dashboard','Dashboard',LayoutDashboard],['notifications','Notifications',Bell]]},{heading:'PROPERTY MANAGEMENT',items:[['properties','All Properties',Building2],['projects','Projects',Building2],['approvals','Pending Approvals',ClipboardCheck],['rented','Rented Properties',KeyRound],['available','Available Properties',DoorOpen],['archived','Archived Properties',Archive]]},{heading:'CUSTOMER MANAGEMENT',items:[['agents','Agents & Users',Users]]},{heading:'OPERATIONS',items:[['offers','Offers & Enquiries',MessageSquareText],['visits','Visit Planner / Property Visits',CalendarDays],['service-requests','Service Requests / Issues',AlertCircle]]},{heading:'SETTINGS',items:[['settings','Site Settings',Settings2],['advertisements','Advertisements',Building2]]}] as const;
+const validAdminTabs = ['dashboard','notifications','approvals','properties','projects','rented','available','archived','agents','archive','settings','offers','enquiries','visits','service-requests','advertisements'];
+function resolveAdminRoute(search: string) {
+  const params = new URLSearchParams(search);
+  const requestedTab = params.get('tab');
+  const rawPropertyId = params.get('propertyId') || '';
+  if (!requestedTab || !validAdminTabs.includes(requestedTab)) {
+    return { tab: 'dashboard', notificationView: 'all', offerView: 'offers', propertyId: '' };
+  }
+  const tab = requestedTab === 'archive' ? 'notifications' : requestedTab === 'enquiries' ? 'offers' : requestedTab;
+  return {
+    tab,
+    notificationView: requestedTab === 'archive' ? 'archive' : 'all',
+    offerView: requestedTab === 'enquiries' ? 'enquiries' : 'offers',
+    propertyId: requestedTab === 'properties' && /^[A-Za-z0-9_-]{1,100}$/.test(rawPropertyId) ? rawPropertyId : '',
+  };
+}
+function syncAdminUrl(tab: string, propertyId = '', replace = false) {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search);
+  if (tab === 'dashboard') params.delete('tab');
+  else params.set('tab', tab);
+  if (propertyId && tab === 'properties') params.set('propertyId', propertyId);
+  else params.delete('propertyId');
+  const query = params.toString();
+  const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+  if (nextUrl === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+  window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', nextUrl);
+}
 const AdminPortal = () => {
   const cache=useQueryClient(),{user}=useAuth();
+  const nextSearchParams = useNextSearchParams();
+  const initialRoute = resolveAdminRoute(nextSearchParams.toString());
   const [navigationOpen,setNavigationOpen]=useState(false);
-  const [activeTab,setActiveTab]=useState("dashboard");
-  const [notificationView,setNotificationView]=useState('all'),[offerView,setOfferView]=useState('offers');
+  const [activeTab,setActiveTab]=useState(initialRoute.tab);
+  const [notificationView,setNotificationView]=useState(initialRoute.notificationView),[offerView,setOfferView]=useState(initialRoute.offerView);
+  const [deepLinkPropertyId,setDeepLinkPropertyId]=useState(initialRoute.propertyId);
+  const [propertyLoadError,setPropertyLoadError]=useState('');
   const [unreadCount,setUnreadCount]=useState<number|undefined>();
   const notificationGeneration=useRef(0);
+  const propertyRequestGeneration=useRef(0);
+  const handledInitialPropertyRef=useRef('');
   const overview=useQuery<{openRequests:number;unreadNotifications:number}>({queryKey:['adminOverview',user?.uid],enabled:!!user&&activeTab==='dashboard',staleTime:120000,refetchOnWindowFocus:false,retry:false,queryFn:async()=>{const response=await apiFetch('/api/admin/overview');const data=await response.json();if(!response.ok)throw Error(data.message||'Could not load overview');return data;}});
   const notificationCount=useQuery<{unreadCount:number}>({queryKey:['adminNotificationCount',user?.uid],enabled:!!user&&(activeTab!=='notifications'||notificationView==='emails'),staleTime:120000,refetchInterval:300000,refetchIntervalInBackground:false,refetchOnWindowFocus:false,queryFn:async()=>{const response=await apiFetch('/api/admin/notifications/feed?countOnly=true');if(!response.ok)throw Error('Notification count unavailable');return response.json();}});
   useEffect(()=>{if(notificationCount.data)setUnreadCount(notificationCount.data.unreadCount);},[notificationCount.data]);
@@ -59,13 +97,14 @@ const AdminPortal = () => {
   const navigate = useNavigate();
 
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
-  const { data: propertiesData, isLoading: loadingProperties,error:propertiesError,hasNextPage:moreProperties,fetchNextPage:loadProperties,isFetchingNextPage:loadingPropertyPage } = useAllProperties(activeTab==='dashboard'||activeTab in propertySections);
+  const shouldLoadPropertiesList = (activeTab==='dashboard'||activeTab in propertySections) && !deepLinkPropertyId;
+  const { data: propertiesData, isLoading: loadingProperties,error:propertiesError,hasNextPage:moreProperties,fetchNextPage:loadProperties,isFetchingNextPage:loadingPropertyPage } = useAllProperties(shouldLoadPropertiesList);
   const allProperties = propertiesData || [];
 
   const { data: usersData, isLoading: loadingUsers,hasNextPage:moreUsers,fetchNextPage:loadUsers,isFetchingNextPage:loadingUserPage,error:usersError } = useAllUsers(activeTab==='agents');
   const agents = usersData || [];
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   // Site settings state
   const [siteSettings, setSiteSettings] = useState<SiteSettings>({
@@ -97,15 +136,19 @@ const AdminPortal = () => {
   };
 
   useEffect(() => {
-    fetchData();
-  }, [activeTab,notificationView]);
+    if (activeTab === "service-requests" || activeTab === "visits" || activeTab === "settings") {
+      void fetchData();
+    }
+  }, [activeTab]);
 
   const fetchData = async () => {
+    if (activeTab !== "service-requests" && activeTab !== "visits" && activeTab !== "settings") {
+      return;
+    }
     setLoading(true);
     try {
       if (activeTab === "service-requests" || activeTab === "visits") {
         await fetchNotifications();
-
       } else if (activeTab === "settings") {
         await fetchSiteSettings();
       }
@@ -119,33 +162,91 @@ const AdminPortal = () => {
       setLoading(false);
     }
   };
-  const handleViewPropertyDetails = async (propertyId: string) => {
+  const closePropertyDialog = () => {
+    propertyRequestGeneration.current++;
+    setIsPropertyDialogOpen(false);
+    setSelectedProperty(null);
+    setLoadingProperty(false);
+    setPropertyLoadError('');
+    setDeepLinkPropertyId('');
+    syncAdminUrl(activeTab, '', true);
+  };
+  const handleViewPropertyDetails = async (propertyId: string, options?: { syncUrl?: boolean; forceRefresh?: boolean }) => {
     if (!propertyId) return;
+    const generation = ++propertyRequestGeneration.current;
     setLoadingProperty(true);
-    setSelectedProperty({ id: propertyId } as any); // temporary set for loading spinner
+    setPropertyLoadError('');
+    if (options?.syncUrl !== false && activeTab === 'properties') {
+      syncAdminUrl('properties', propertyId, false);
+    }
     try {
-      const prop = await propertyService.getPropertyById(propertyId);
+      if (options?.forceRefresh) {
+        await cache.invalidateQueries({ queryKey: ['adminPropertyDetail', user?.uid, propertyId], refetchType: 'none' });
+      }
+      const prop = await cache.fetchQuery<Property>({
+        queryKey: ['adminPropertyDetail', user?.uid, propertyId],
+        staleTime: 60_000,
+        queryFn: () => propertyService.getPropertyById(propertyId),
+      });
+      if (generation !== propertyRequestGeneration.current) return;
       setSelectedProperty(prop);
       setIsPropertyDialogOpen(true);
     } catch (error) {
+      if (generation !== propertyRequestGeneration.current) return;
+      const message = error instanceof Error ? error.message : "Failed to fetch property details";
+      setPropertyLoadError(message);
+      setSelectedProperty(null);
+      setIsPropertyDialogOpen(false);
       toast({
         title: "Error",
         description: "Failed to fetch property details",
         variant: "destructive"
       });
     } finally {
-      setLoadingProperty(false);
+      if (generation === propertyRequestGeneration.current) {
+        setLoadingProperty(false);
+      }
     }
   };
   useEffect(() => {
-    const params=new URLSearchParams(window.location.search);
-    const requestedTab=params.get('tab');
-    if(requestedTab&&['dashboard','notifications','approvals','properties','projects','rented','available','archived','agents','archive','settings','offers','enquiries','visits','service-requests','advertisements'].includes(requestedTab)) {
-      setActiveTab(requestedTab==='archive'?'notifications':requestedTab==='enquiries'?'offers':requestedTab);if(requestedTab==='archive')setNotificationView('archive');if(requestedTab==='enquiries')setOfferView('enquiries');
-      const id=params.get('propertyId');
-      if(requestedTab==='properties'&&id)void handleViewPropertyDetails(id);
+    const syncFromLocation = () => {
+      const route = resolveAdminRoute(window.location.search);
+      setActiveTab(route.tab);
+      setNotificationView(route.notificationView);
+      setOfferView(route.offerView);
+      setDeepLinkPropertyId(route.propertyId);
+      if (route.propertyId) {
+        void handleViewPropertyDetails(route.propertyId, { syncUrl: false });
+      } else {
+        propertyRequestGeneration.current++;
+        setIsPropertyDialogOpen(false);
+        setSelectedProperty(null);
+        setPropertyLoadError('');
+        setLoadingProperty(false);
+      }
+    };
+    const liveRoute = resolveAdminRoute(window.location.search);
+    if (liveRoute.propertyId && user && handledInitialPropertyRef.current !== liveRoute.propertyId) {
+      handledInitialPropertyRef.current = liveRoute.propertyId;
+      void handleViewPropertyDetails(liveRoute.propertyId, { syncUrl: false });
     }
-  }, []);
+    window.addEventListener('popstate', syncFromLocation);
+    return () => window.removeEventListener('popstate', syncFromLocation);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.uid]);
+  const selectTab = (value: string) => {
+    if (value !== 'properties' || activeTab !== 'properties') {
+      propertyRequestGeneration.current++;
+      setIsPropertyDialogOpen(false);
+      setSelectedProperty(null);
+      setLoadingProperty(false);
+      setPropertyLoadError('');
+      setDeepLinkPropertyId('');
+    }
+    setActiveTab(value);
+    setNavigationOpen(false);
+    syncAdminUrl(value, '', false);
+  };
   const loadNotifications=async(unread:boolean)=>{
     const generation=++notificationGeneration.current;
     try{const rows=await cache.fetchQuery<AdminNotification[]>({queryKey:['adminNotifications',user?.uid,unread],staleTime:120000,queryFn:async()=>{const response=await apiFetch(API_BASE_URL+'/admin/notifications?unread='+unread);if(!response.ok)throw Error('Could not load notifications');return response.json();}});if(generation!==notificationGeneration.current)return;setNotifications(rows);}
@@ -178,7 +279,7 @@ const AdminPortal = () => {
     void fetchData();
   });
   useDataRefresh(['properties'],()=>{
-    if(isPropertyDialogOpen&&selectedProperty?.id)void handleViewPropertyDetails(selectedProperty.id);
+    if(isPropertyDialogOpen&&selectedProperty?.id)void handleViewPropertyDetails(selectedProperty.id,{syncUrl:false,forceRefresh:true});
   });
 
   const handleUpdateSiteSettings = async () => {
@@ -394,13 +495,37 @@ const AdminPortal = () => {
 
   return (
     <main className={styles.workspace}>
-      <button type="button" className={styles.menuButton} aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={()=>setNavigationOpen(value=>!value)}>{navigationOpen?'Close navigation':'Admin sections'}</button>
-      <Tabs orientation="vertical" value={activeTab} onValueChange={value=>{setActiveTab(value);setNavigationOpen(false);}} className={styles.panel}>
+      <div className={styles.mobileBar}>
+        <Link to="/admin" className={styles.mobileBrand} aria-label="PropBank Admin Panel">
+          <BrandLogo />
+          <span className={styles.mobileBrandRole}>Administration</span>
+        </Link>
+        <button type="button" className={styles.menuButton} aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={()=>setNavigationOpen(value=>!value)}>
+          {navigationOpen?<X size={16} aria-hidden="true"/>:<Menu size={16} aria-hidden="true"/>}
+          <span>{navigationOpen?'Close':'Menu'}</span>
+        </button>
+      </div>
+      {navigationOpen&&<button type="button" className={styles.sidebarBackdrop} aria-label="Close navigation menu" onClick={()=>setNavigationOpen(false)}/>}
+      <Tabs orientation="vertical" value={activeTab} onValueChange={selectTab} className={styles.panel}>
         <div className={styles.panelGrid}>
         <aside id="admin-navigation" data-open={navigationOpen} className={styles.sidebar} aria-label="Administration sections">
-          <TabsList aria-label="Admin workspace" className={styles.navigation}>
-            {navigation.map(group=><div key={group.heading} className={styles.navGroup}><p className={styles.sidebarLabel}>{group.heading}</p>{group.items.map(([value,label,Icon])=><TabsTrigger key={value} value={value} className={styles.navItem}><Icon size={16} aria-hidden="true"/><span>{label}</span>{value==='notifications'&&unreadCount!==undefined&&<span className={styles.navCount}>{unreadCount}</span>}{value==='approvals'&&propertiesData&&<span className={styles.navCount}>{allProperties.filter((p:Property)=>matchesAdminPropertySection(p,'pending')).length}</span>}</TabsTrigger>)}</div>)}
-          </TabsList>
+          <div className={styles.sidebarHeader}>
+            <Link to="/admin" className={styles.sidebarBrand} aria-label="PropBank Admin Panel" onClick={()=>setNavigationOpen(false)}>
+              <BrandLogo />
+            </Link>
+            <span className={styles.sidebarRole}>Administration</span>
+            <button type="button" className={styles.sidebarClose} aria-label="Close navigation menu" onClick={()=>setNavigationOpen(false)}>
+              <X size={18} aria-hidden="true"/>
+            </button>
+          </div>
+          <div className={styles.sidebarNav}>
+            <TabsList aria-label="Admin workspace" className={styles.navigation}>
+              {navigation.map(group=><div key={group.heading} className={styles.navGroup}><p className={styles.sidebarLabel}>{group.heading}</p>{group.items.map(([value,label,Icon])=><TabsTrigger key={value} value={value} className={styles.navItem}><Icon size={16} aria-hidden="true"/><span>{label}</span>{value==='notifications'&&unreadCount!==undefined&&<span className={styles.navCount}>{unreadCount}</span>}{value==='approvals'&&propertiesData&&<span className={styles.navCount}>{allProperties.filter((p:Property)=>matchesAdminPropertySection(p,'pending')).length}</span>}</TabsTrigger>)}</div>)}
+            </TabsList>
+          </div>
+          <div className={styles.sidebarFooter}>
+            <AdminSidebarAccount onNavigate={()=>setNavigationOpen(false)}/>
+          </div>
         </aside>
         <div className={styles.content}>
 
@@ -413,9 +538,9 @@ const AdminPortal = () => {
           ['Open service requests / issues',overview.data?.openRequests,'service-requests'],
           ['Unread admin notifications',unreadCount,'notifications'],
           ['Pending connections (property records)',propertiesData?allProperties.filter((p:Property)=>p.isActive!==false&&p.status!=='inactive').reduce((n:number,p:Property)=>n+(p.createdAs==='tenant'&&!p.ownerUID&&p.ownershipVerification==='pending'?1:0)+(p.tenants||[]).filter(t=>t.isActive===true&&t.linkConfirmationRequired===true&&!t.userUID).length,0):undefined,'notifications'],
-        ].map(([label,count,target])=><button type="button" key={String(label)} onClick={()=>setActiveTab(String(target))}><span>{label}</span><strong>{count===undefined?(propertiesError||overview.error?'Unavailable':'Loading'):count}</strong></button>)}
-        </div>{moreProperties&&<p role="status">Property counts cover loaded pages, not the full directory. <button type="button" disabled={loadingPropertyPage} onClick={()=>void loadProperties()}>Load more property records</button></p>}<p className="text-sm text-muted-foreground">Available totals exclude unknown occupancy. Pending connections are derived from property records; review the property's relationship details before acting.</p><AdminPropertiesTab overview loading={loadingProperties} properties={allProperties} handleViewPropertyDetails={handleViewPropertyDetails} loadingProperty={loadingProperty} selectedProperty={selectedProperty}/>
-        <div className={styles.dashboardColumns}><section className={styles.attention}><h2>Needs attention</h2><button onClick={()=>setActiveTab('approvals')}>Property approvals <span>Review loaded submissions</span></button><button onClick={()=>setActiveTab('notifications')}>Relationship confirmations <span>Open notification feed</span></button><button onClick={()=>setActiveTab('service-requests')}>Service requests <span>{overview.data?.openRequests===undefined?'Open directory':`${overview.data.openRequests} open`}</span></button><button onClick={()=>setActiveTab('notifications')}>Notifications <span>{unreadCount===undefined?'Open feed':`${unreadCount} unread`}</span></button></section><section className={styles.attention}><h2>Coming up</h2><p>Upcoming visits and reminder events are not included in the overview response.</p><button onClick={()=>setActiveTab('visits')}>Visit Planner <span>View scheduled visits</span></button><button onClick={()=>setActiveTab('rented')}>Agreements & rent <span>Open tenancy directory</span></button></section></div>
+        ].map(([label,count,target])=><button type="button" key={String(label)} onClick={()=>selectTab(String(target))}><span>{label}</span><strong>{count===undefined?(propertiesError||overview.error?'Unavailable':'Loading'):count}</strong></button>)}
+        </div>{moreProperties&&<p role="status">Property counts cover loaded pages, not the full directory. <button type="button" disabled={loadingPropertyPage} onClick={()=>void loadProperties()}>Load more property records</button></p>}<p className="text-sm text-muted-foreground">Available counts include only properties with confirmed availability. Pending connections reflect loaded property records; open a property to verify its relationship details.</p><AdminPropertiesTab overview loading={loadingProperties} properties={allProperties} handleViewPropertyDetails={handleViewPropertyDetails} loadingProperty={loadingProperty} selectedProperty={selectedProperty}/>
+        <div className={styles.dashboardColumns}><section className={styles.attention}><h2>Needs attention</h2><button onClick={()=>selectTab('approvals')}>Property approvals <span>Review loaded submissions</span></button><button onClick={()=>selectTab('notifications')}>Relationship confirmations <span>Open notification feed</span></button><button onClick={()=>selectTab('service-requests')}>Service requests <span>{overview.data?.openRequests===undefined?'Open directory':`${overview.data.openRequests} open`}</span></button><button onClick={()=>selectTab('notifications')}>Notifications <span>{unreadCount===undefined?'Open feed':`${unreadCount} unread`}</span></button></section><section className={styles.attention}><h2>Coming up</h2><p>Open Visit Planner or Agreements &amp; rent to view scheduled visits and upcoming renewals.</p><button onClick={()=>selectTab('visits')}>Visit Planner <span>View scheduled visits</span></button><button onClick={()=>selectTab('rented')}>Agreements & rent <span>Open tenancy directory</span></button></section></div>
         </section></TabsContent>
         <TabsContent value="offers"><Tabs value={offerView} onValueChange={setOfferView}><TabsList aria-label="Offers and enquiries"><TabsTrigger value="offers">Offers</TabsTrigger><TabsTrigger value="enquiries">Enquiries</TabsTrigger></TabsList><TabsContent value="offers">{activeTab==='offers'&&offerView==='offers'&&<NegotiationPanel admin/>}</TabsContent><TabsContent value="enquiries">{activeTab==='offers'&&offerView==='enquiries'&&<EnquiryInbox admin/>}</TabsContent></Tabs></TabsContent>
         <TabsContent value="advertisements">{activeTab==='advertisements'&&<AdminAdvertisements/>}</TabsContent>
@@ -424,7 +549,7 @@ const AdminPortal = () => {
         <TabsContent value="rented">{activeTab==='rented'&&<AdminRentedProperties onViewProperty={id=>void handleViewPropertyDetails(id)}/>}</TabsContent>
         <TabsContent value="notifications"><Tabs value={notificationView} onValueChange={setNotificationView}><TabsList aria-label="Notification history"><TabsTrigger value="all">All notifications</TabsTrigger><TabsTrigger value="unread">Unread</TabsTrigger><TabsTrigger value="archive">Read / Archived</TabsTrigger><TabsTrigger value="emails">Email delivery history</TabsTrigger></TabsList>{['all','unread','archive'].map(view=><TabsContent key={view} value={view}>{activeTab==='notifications'&&notificationView===view&&<AdminNotificationFeed state={view==='archive'?'read':view} onUnreadCount={setUnreadCount} onViewProperty={id=>void handleViewPropertyDetails(id)}/>}</TabsContent>)}<TabsContent value="emails">{activeTab==='notifications'&&notificationView==='emails'&&<AdminEmailDeliveries/>}</TabsContent></Tabs></TabsContent>
         <TabsContent value="service-requests">{activeTab==='service-requests'&&<AdminServiceRequestsWorkspace legacyLoading={loading} legacyRequests={notifications.filter(n=>!n.isRead&&['service_request','legal_service_request','other_service_request'].includes(n.type)&&!n.relatedId)} onViewProperty={id=>void handleViewPropertyDetails(id)} onViewUser={uid=>handleViewUserDetails({uid})} renderLegacyDetails={notice=><AdminServiceRequestsTab embedded loading={loading} notifications={[notice]} handleMarkComplete={async(id,completed)=>{if(window.confirm(completed?'Archive this historical request?':'Restore this historical request?'))await handleMarkComplete(id,completed);}} handleViewPropertyDetails={handleViewPropertyDetails} loadingProperty={loadingProperty} selectedProperty={selectedProperty} updating={updating} uploadingRemarkImage={uploadingRemarkImage} remarkImages={remarkImages} handleRemarkImageUpload={handleRemarkImageUpload} handleSaveRemarks={handleSaveRemarks}/>}/>}</TabsContent>
-        {Object.entries(propertySections).map(([value,section])=><TabsContent key={value} value={value}>{propertiesError&&<p role="alert">Could not load properties. Reopen this section to retry.</p>}{moreProperties&&<p>Filters and counts cover loaded properties. <button type="button" disabled={loadingPropertyPage} onClick={()=>void loadProperties()}>Load more properties</button></p>}<AdminPropertiesTab key={section} section={section} loading={loadingProperties} properties={allProperties} handleViewPropertyDetails={handleViewPropertyDetails} loadingProperty={loadingProperty} selectedProperty={selectedProperty}/></TabsContent>)}
+        {Object.entries(propertySections).map(([value,section])=><TabsContent key={value} value={value}>{value==='properties'&&deepLinkPropertyId&&loadingProperty?<div role="status" className="p-6 text-sm text-muted-foreground">Loading property details...</div>:value==='properties'&&deepLinkPropertyId&&propertyLoadError?<div role="alert" className="p-6 space-y-3"><p>{propertyLoadError}</p><Button type="button" variant="outline" onClick={closePropertyDialog}>View all properties</Button></div>:<>{propertiesError&&<p role="alert">Could not load properties. Reopen this section to retry.</p>}{moreProperties&&<p>Filters and counts cover loaded properties. <button type="button" disabled={loadingPropertyPage} onClick={()=>void loadProperties()}>Load more properties</button></p>}<AdminPropertiesTab key={section} section={section} loading={loadingProperties} properties={allProperties} handleViewPropertyDetails={handleViewPropertyDetails} loadingProperty={loadingProperty} selectedProperty={selectedProperty}/></>}</TabsContent>)}
         <TabsContent value="agents">{usersError&&<p role="alert">Could not load users. Retry this directory.</p>}{moreUsers&&<p>Showing loaded users. <button type="button" disabled={loadingUserPage} onClick={()=>void loadUsers()}>Load more users</button></p>}{activeTab==='agents'&&<AdminAgentsTab loading={loadingUsers} agents={agents} handleViewUserDetails={handleViewUserDetails}/>}</TabsContent>
 
         <TabsContent value="settings" className="mt-6">
@@ -444,11 +569,11 @@ const AdminPortal = () => {
       </div>
       </Tabs>
 
-      {isPropertyDialogOpen&&<AdminPropertyDetailsDialog
+      {isPropertyDialogOpen&&selectedProperty&&<AdminPropertyDetailsDialog
         property={selectedProperty}
-        onVerificationChange={async()=>{if(selectedProperty?.id)setSelectedProperty(await propertyService.getPropertyById(selectedProperty.id));}}
+        onVerificationChange={async()=>{if(selectedProperty?.id){const fresh=await propertyService.getPropertyById(selectedProperty.id);cache.setQueryData(['adminPropertyDetail',user?.uid,selectedProperty.id],fresh);setSelectedProperty(fresh);}}}
         isOpen={isPropertyDialogOpen}
-        onOpenChange={setIsPropertyDialogOpen}
+        onOpenChange={open=>{if(!open)closePropertyDialog();else setIsPropertyDialogOpen(true);}}
       />}
       {isUserDialogOpen&&<AdminUserDetailsDialog
         user={selectedUser}

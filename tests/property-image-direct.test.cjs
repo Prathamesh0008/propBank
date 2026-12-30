@@ -33,6 +33,16 @@ test('a provisional Tenant-reported owner cannot sign an upload until documentar
  t.app.state.properties.P.ownershipVerification='verified';
  assert.equal((await t.start('owner',{propertyId:'P'})).response.status,200);
 });
+test('original Tenant submitter may upload to their own property, never an Owner-created record',async()=>{
+ const t=setup(),p=t.app.state.properties.P;
+ Object.assign(p,{createdAs:'tenant',submittedByUID:'tenant',ownerUID:'',ownershipVerification:'pending',moderationStatus:'private_management'});
+ assert.equal((await t.start('owner',{propertyId:'P'})).response.status,403);
+ const {response,data}=await t.start('tenant',{propertyId:'P',internal:true});assert.equal(response.status,200);
+ t.put(data.id);assert.equal((await t.complete(data.id,'tenant')).status,200);
+ const edit=await route(t.app,'properties/[id]').PUT(request('/properties/P','tenant','PUT',{internalImages:['/api/media/'+data.id]}),context('P'));
+ assert.equal(edit.status,200,await edit.clone().text());assert.equal(t.app.state.properties.P.internalImages[0],'/api/media/'+data.id);
+ assert.equal((await t.start('tenant',{propertyId:'Q'})).response.status,403);
+});
 test('file boundaries are validated before signing, without accepting arbitrary object keys',async()=>{
  for(const size of [0,-1,1.5,20*1024*1024+1,'100']){const t=setup();assert.equal((await t.start('owner',{size})).response.status,400);assert.equal(t.signed.length,0);}
  for(const size of [1,4*1024*1024,20*1024*1024])assert.equal((await setup().start('owner',{size})).response.status,200);

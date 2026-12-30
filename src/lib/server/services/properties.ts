@@ -24,7 +24,7 @@ import type { Query, DocumentSnapshot } from 'firebase-admin/firestore';
 import {publicListing} from '../../listing-policy';
 import { AccessError, requireUser } from '../auth';
 import { COLLECTIONS, SITE_SETTINGS_DOCUMENT, getDatabase } from '../firestore';
-import { authorizedOwnerUID, requireOwnerOrAdmin, requireSelfOrAdmin, isPropertyTenant } from '../permissions';
+import { authorizedOwnerUID, requireOwnerOrAdmin, requireSelfOrAdmin, isPropertyTenant, isTenantSubmittedPropertyManager } from '../permissions';
 import { ApiError, jsonResponse } from '../http';
 import { projections } from './go-contracts';
 import { model, storeModel, propertyReadValues, propertyResponse, publicPropertyResponse, ownerReviewFields, wireValue, isRecord, stringValue as s, type RecordData } from './contracts';
@@ -46,7 +46,8 @@ import { writeEmailOutbox, dispatchEmailOutbox, type TransactionalEmailEvent } f
 const propertyError=(message:string,status:number)=>jsonResponse({success:false,message},status);
 
 const properties = () => getDatabase().collection(COLLECTIONS.properties);
-function requirePropertyEditor(user:Awaited<ReturnType<typeof requireUser>>,property:RecordData) {
+function requirePropertyEditor(user:Awaited<ReturnType<typeof requireUser>>,property:RecordData,allowTenantSubmission=false) {
+  if(allowTenantSubmission&&isTenantSubmittedPropertyManager(user,property))return;
   if(property.listingType==='manage'&&user.role!=='admin'&&authorizedOwnerUID(property)!==user.uid)throw new AccessError(403,'Owner access required');
   if(user.role==='agent'&&property.submittedByUID===user.uid)return;
   requireOwnerOrAdmin(user,property);
@@ -546,7 +547,13 @@ export async function updateProperty(request:Request,id:string) {
   try { const body:unknown=await readObject(request,20<<20); if(body!==null&&!isRecord(body)) throw new Error(); req=(body||{}) as RecordData; } catch { return propertyError('Invalid JSON',400); }
   const existing=await getProperty(id);
   if(!existing) return propertyError('Property not found',404);
-  requirePropertyEditor(user,existing);
+  requirePropertyEditor(user,existing,true);
+  const tenantSubmissionEdit=isTenantSubmittedPropertyManager(user,existing)&&user.uid!==authorizedOwnerUID(existing)&&user.role!=='admin';
+  if(tenantSubmissionEdit){
+    const allowed=new Set(['title','buildingName','propertyType','propertyCategory','structure','configuration','unitNumber','floor','location','address','structuredAddress','expectedAddressVersion','carpetArea','constructedArea','plotArea','areaUnit','carpetAreaUnit','constructedAreaUnit','plotAreaUnit','unitCondition','furnishedChecklist','images','internalImages','specificComments','description','amenities','possessionDate','expectedRentTermsVersion','status','isActive']);
+    if(Object.keys(req).some(key=>!allowed.has(key)))return propertyError('Only your submitted property details or archive status can be changed',403);
+    if(('status' in req||'isActive' in req)&&Object.keys(req).some(key=>!['status','isActive'].includes(key)))return propertyError('Archive the property separately from detail edits',400);
+  }
   if(changedTenancyField(req,existing)){const records=await getDatabase().collection(COLLECTIONS.tenants).where('propertyId','==',id).limit(51).get();if(records.docs.length>50||propertyHasActiveTenancy(existing,records.docs.map(d=>d.data())))throw new ApiError(409,ACTIVE_TENANCY_EDIT_NOTICE);}
   validateCategoryEdit(req,existing);
   guardRentFields(req,existing);const expectedRentVersion=req.expectedRentTermsVersion??Number(existing.rentTermsVersion||0);delete req.expectedRentTermsVersion;for(const key of rentProtectedFields)delete req[key];
@@ -706,7 +713,10 @@ const intents = create
     if(submission&&(await tx.get(submission.ref)).exists)return false;
     const before=await tx.get(ref);
     if(create&&before.exists)throw new Error('Property ID conflict');
-    if(!create) {if(!before.exists)throw new Error('Property not found');requirePropertyEditor(user,before.data()||{});validateCategoryEdit(updates,before.data()||{});}
+    if(!create) {if(!before.exists)throw new Error('Property not found');requirePropertyEditor(user,before.data()||{},true);if(isTenantSubmittedPropertyManager(user,before.data()||{})&&user.uid!==authorizedOwnerUID(before.data()||{})&&user.role!=='admin'){
+      const allowed=new Set(['title','buildingName','propertyType','propertyCategory','structure','configuration','unitNumber','floor','location','address','structuredAddress','addressVersion','expectedAddressVersion','carpetArea','constructedArea','plotArea','areaUnit','carpetAreaUnit','constructedAreaUnit','plotAreaUnit','unitCondition','furnishedChecklist','images','internalImages','specificComments','description','amenities','possessionDate','status','isActive','updatedAt']);
+      if(Object.keys(updates).some(key=>!allowed.has(key)))throw new AccessError(403,'Tenant submission edit contains protected fields');
+    }validateCategoryEdit(updates,before.data()||{});}
     if(!create && expectedAddressVersion !== undefined) {
       if(Number(before.data()?.addressVersion||0)!==expectedAddressVersion)throw new ApiError(409,'Address changed; refresh the property before editing');
       if(addressInputFields.some(key=>key in updates&&JSON.stringify(updates[key])!==JSON.stringify(before.data()?.[key])))updates.addressVersion=expectedAddressVersion+1;

@@ -57,6 +57,7 @@ interface SpouseInfo {
 }
 
 interface TenantInfo {
+  userUID?: string;
   id: string;
   firstName: string;
   lastName: string;
@@ -113,6 +114,7 @@ interface Property {
   moderationRevision?: number;
   moderationReason?: string;
   createdAs?:string;
+  submittedByUID?:string;
   ownershipVerification?:string;
 ownershipVerificationReason?:string;
 ownerConnectionStatus?:'connected';
@@ -335,7 +337,7 @@ const ManageProperty = () => {
     if(!user||mutationLocks.current.has(propertyId))return;
     mutationLocks.current.add(propertyId);setBusyProperties(previous=>({...previous,[propertyId]:true}));
     try{
-      const response=await apiFetch(`${API_BASE_URL}/properties/${propertyId}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ownerUID:user.uid,...updates})});
+      const response=await apiFetch(`${API_BASE_URL}/properties/${propertyId}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(activeView==='tenant'?{}:{ownerUID:user.uid}),...updates})});
       const data=await response.json();
       if(!response.ok||!data.success){if(response.status===409){void queryClient.invalidateQueries({queryKey:['userProperties']});throw Error(data.message||'This property changed. Refresh and review its latest details before retrying.');}throw Error(data.message||'Could not update property. Please try again.');}
       if(typeof updates.wantToSell==='boolean')setWantToSellToggles(previous=>({...previous,[propertyId]:updates.wantToSell as boolean}));
@@ -1034,6 +1036,8 @@ const ManageProperty = () => {
                                             View Details
                                           </DropdownMenuItem>
                                           <PaymentsMenuItem onOpen={()=>setHistoryProperty(property.id)}/>
+                                          {property.createdAs==='tenant'&&property.submittedByUID===user?.uid&&property.tenants?.some(tenant=>tenant.isActive&&tenant.userUID===user.uid)&&<DropdownMenuItem onClick={()=>handleEdit(property.id)}><Edit className="h-4 w-4 mr-2"/>Edit Property</DropdownMenuItem>}
+                                          {property.createdAs==='tenant'&&property.submittedByUID===user?.uid&&property.tenants?.some(tenant=>tenant.isActive&&tenant.userUID===user.uid)&&property.status!=='inactive'&&property.isActive!==false&&<DropdownMenuItem className="text-orange-600" onClick={()=>handleArchive(property.id)}><Archive className="h-4 w-4 mr-2"/>Archive Property</DropdownMenuItem>}
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem onClick={() => handleRequestServices(property.id)}>
                                             <Wrench className="h-4 w-4 mr-2" />

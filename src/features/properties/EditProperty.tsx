@@ -525,8 +525,9 @@ const EditProperty = () => {
     }
   };
 
-  const isPropertyEditable = () => !!property && String(property.id)===String(propertyId) && !!auth.currentUser && (property.ownerUID === auth.currentUser?.uid || property.userRole === 'admin');
-  const getPropertyStatusMessage = () => 'Only the property owner or an administrator can edit these details.';
+  const isTenantSubmissionEditor = () => !!property && property.createdAs==='tenant' && property.submittedByUID===auth.currentUser?.uid && property.userRole==='tenant' && property.tenants?.some(tenant=>tenant.isActive===true&&tenant.userUID===auth.currentUser?.uid);
+  const isPropertyEditable = () => !!property && String(property.id)===String(propertyId) && !!auth.currentUser && (property.ownerUID === auth.currentUser?.uid || property.userRole === 'admin' || isTenantSubmissionEditor());
+  const getPropertyStatusMessage = () => 'Only the property owner, its original Tenant submitter, or an administrator can edit these details.';
 
   if (loading) {
     return (
@@ -560,7 +561,7 @@ const EditProperty = () => {
       </>
 
       <div className={styles.shell}>
-        <PropertyIntakeHeader category={editCategory||property.propertyType} context={property.userRole==='admin'?'Administrator editing':'Owner editing'} action={isRenewalMode?'Renew Agreement - Edit':'Edit'}><Button type="button" variant="ghost" onClick={()=>navigate('/manage-property')}><ArrowLeft className="h-4 w-4 mr-2"/>Back to Manage Properties</Button></PropertyIntakeHeader>
+        <PropertyIntakeHeader category={editCategory||property.propertyType} context={property.userRole==='admin'?'Administrator editing':isTenantSubmissionEditor()?'Tenant editing':'Owner editing'} action={isRenewalMode?'Renew Agreement - Edit':'Edit'}><Button type="button" variant="ghost" onClick={()=>navigate('/manage-property')}><ArrowLeft className="h-4 w-4 mr-2"/>Back to Manage Properties</Button></PropertyIntakeHeader>
         <Card className={styles.formPanel}>
           {property.updatedAt&&<p className="mb-3 text-xs text-muted-foreground">Last modified: {formatDisplayDateTime(property.updatedAt)}</p>}
           <CardContent>
@@ -594,7 +595,7 @@ const EditProperty = () => {
                     )}
                   />}
 </fieldset>
-<fieldset className={editStyles.section} data-edit-section={2} disabled={busy||!isPropertyEditable()} aria-labelledby="edit-property-section-2"><h2 id="edit-property-section-2">{OWNER_STEPS[1]}</h2><div className="grid gap-4 sm:grid-cols-2">
+<fieldset className={editStyles.section} data-edit-section={2} disabled={busy||!isPropertyEditable()||isTenantSubmissionEditor()} aria-labelledby="edit-property-section-2"><h2 id="edit-property-section-2">{OWNER_STEPS[1]}</h2><div className="grid gap-4 sm:grid-cols-2">
 <FormField
                     control={form.control}
                     name="listingType"
@@ -751,7 +752,7 @@ const EditProperty = () => {
 </fieldset>
 </fieldset>
 <fieldset className={editStyles.section} data-edit-section={4} disabled={busy||!isPropertyEditable()} aria-labelledby="edit-property-section-4"><h2 id="edit-property-section-4">{OWNER_STEPS[3]}</h2>
-{includesRent&&form.watch('rentalStatus')==='rented'&&<><section className="space-y-3"><h3>Current tenancy</h3>{(property.tenants||[]).filter(tenant=>tenant.isActive===true).map((tenant,index)=><p key={tenant.id||index}>{[tenant.firstName,tenant.lastName].filter(Boolean).join(' ')||'Existing tenant'}{tenant.email?` - ${tenant.email}`:''}</p>)}<p className="text-sm text-muted-foreground">Tenant identities, invitations and detailed rent schedules remain in the existing tenancy workflow.</p><Link to={`/add-tenant/${propertyId}`} className="underline">Manage tenant information and rent schedule</Link></section><div className="grid gap-4 sm:grid-cols-2">
+{includesRent&&form.watch('rentalStatus')==='rented'&&<fieldset disabled={isTenantSubmissionEditor()} className="contents"><section className="space-y-3"><h3>Current tenancy</h3>{(property.tenants||[]).filter(tenant=>tenant.isActive===true).map((tenant,index)=><p key={tenant.id||index}>{[tenant.firstName,tenant.lastName].filter(Boolean).join(' ')||'Existing tenant'}{tenant.email?` - ${tenant.email}`:''}</p>)}<p className="text-sm text-muted-foreground">Tenant identities, invitations and detailed rent schedules remain in the existing tenancy workflow.</p>{!isTenantSubmissionEditor()&&<Link to={`/add-tenant/${propertyId}`} className="underline">Manage tenant information and rent schedule</Link>}</section><div className="grid gap-4 sm:grid-cols-2">
 <FormField
                         control={form.control}
                         name="paymentDueDate"
@@ -809,7 +810,7 @@ const EditProperty = () => {
                         )}</fieldset>)}
                       />
 <FormField control={form.control} name="noticePeriod" render={({field})=>(<fieldset disabled={contractLocked} className="contents">{<FormItem><FormLabel>Notice / Early Termination Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}</fieldset>)}/><FormField control={form.control} name="lockInPeriod" render={({field})=>(<fieldset disabled={contractLocked} className="contents">{<FormItem><FormLabel>Lock-in Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}</fieldset>)}/>
-</div><div className="grid gap-4 sm:grid-cols-2">{(["escalationPercentage","escalationAmount"] as const).map(name=><FormField key={name} control={form.control} name={name} render={({field})=>(<fieldset disabled={contractLocked&&isTenancyProtectedField(String(name))} className="contents">{<FormItem><FormLabel>{name==="escalationPercentage"?"Rent escalation percentage":"Rent escalation fixed amount"}</FormLabel><FormControl><Input {...field} value={field.value||""}/></FormControl>{name==='escalationAmount'&&<AmountInWords amount={field.value}/>}<FormMessage/></FormItem>}</fieldset>)}/>)}</div><fieldset disabled={contractLocked} className="contents"><NextAgreementFields preserveInitialValue idPrefix="edit-next-agreement" enabled={!!form.watch('nextAgreementDraft')} currentAgreementEndDate={form.watch('agreementEndDate')||''} value={form.watch('nextAgreementDraft')||emptyNextAgreementDraft()} onEnabledChange={enabled=>form.setValue('nextAgreementDraft',enabled?emptyNextAgreementDraft():null,{shouldDirty:true})} onChange={value=>form.setValue('nextAgreementDraft',value,{shouldDirty:true})}/></fieldset></>}
+</div><div className="grid gap-4 sm:grid-cols-2">{(["escalationPercentage","escalationAmount"] as const).map(name=><FormField key={name} control={form.control} name={name} render={({field})=>(<fieldset disabled={contractLocked&&isTenancyProtectedField(String(name))} className="contents">{<FormItem><FormLabel>{name==="escalationPercentage"?"Rent escalation percentage":"Rent escalation fixed amount"}</FormLabel><FormControl><Input {...field} value={field.value||""}/></FormControl>{name==='escalationAmount'&&<AmountInWords amount={field.value}/>}<FormMessage/></FormItem>}</fieldset>)}/>)}</div><fieldset disabled={contractLocked} className="contents"><NextAgreementFields preserveInitialValue idPrefix="edit-next-agreement" enabled={!!form.watch('nextAgreementDraft')} currentAgreementEndDate={form.watch('agreementEndDate')||''} value={form.watch('nextAgreementDraft')||emptyNextAgreementDraft()} onEnabledChange={enabled=>form.setValue('nextAgreementDraft',enabled?emptyNextAgreementDraft():null,{shouldDirty:true})} onChange={value=>form.setValue('nextAgreementDraft',value,{shouldDirty:true})}/></fieldset></fieldset>}
 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6 border rounded-lg">
                   <div className="lg:col-span-3">
                     <h3 className="text-lg font-semibold mb-2">Unit Condition & Maintenance</h3>
@@ -871,7 +872,7 @@ const EditProperty = () => {
                     <FormField
                       control={form.control}
                       name="maintenanceToBePaidBy"
-                      render={({ field }) => (<fieldset disabled={contractLocked} className="contents">{(
+                      render={({ field }) => (<fieldset disabled={contractLocked||isTenantSubmissionEditor()} className="contents">{(
                         <FormItem>
                           <FormLabel>Maintenance To Be Paid By</FormLabel>
                           <Select onValueChange={field.onChange} value={field.value} disabled={!isPropertyEditable()}>

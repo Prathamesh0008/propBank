@@ -41,6 +41,8 @@ interface Property {
   images: string[];
   rentalStatus?: string;
   ownerUID: string;
+  createdAs?: string;
+  submittedByUID?: string;
   ownerName: string;
   ownerEmail: string;
   status: string; // 'active' or 'inactive' (default: 'active')
@@ -77,8 +79,9 @@ const ArchivedProperties = () => {
     navigate(`/edit-property/${propertyId}`);
   };
 
-  const handleUnarchive = async (propertyId: string) => {
+  const handleUnarchive = async (property: Property) => {
     if (!user) return;
+    const propertyId=property.id;
     const key=['archivedProperties',user.uid] as const,previous=queryClient.getQueryData(key);
     queryClient.setQueryData(key,(current:Property[]|undefined)=>current?.filter(property=>property.id!==propertyId));
     const rollback=()=>queryClient.setQueryData(key,previous);
@@ -90,7 +93,7 @@ const ArchivedProperties = () => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          ownerUID: user.uid,
+          ...(property.createdAs==='tenant'&&property.submittedByUID===user.uid?{}:{ownerUID:user.uid}),
           status: 'active', // Set status to 'active'
           // isActive remains unchanged - keep independent from status
         }),
@@ -225,7 +228,7 @@ const ArchivedProperties = () => {
                               <Edit className="h-4 w-4 mr-2" />
                               Edit Property
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleUnarchive(property.id)}>
+                            <DropdownMenuItem onClick={() => handleUnarchive(property)}>
                               <Archive className="h-4 w-4 mr-2" />
                               Unarchive Property
                             </DropdownMenuItem>

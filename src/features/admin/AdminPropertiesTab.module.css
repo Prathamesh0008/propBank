@@ -1,1 +1,246 @@
-.directory{color:var(--pb-ink);font-family:var(--pb-ui);min-width:0}.header{display:flex;justify-content:space-between;align-items:end;gap:16px;margin:24px 0 18px}.header h2{font-size:21px;font-weight:500;margin:5px 0}.kicker{font-size:12px;letter-spacing:.14em;color:var(--pb-bronze)}.count{font-size:13px;color:var(--pb-slate)}.toolbar{display:flex;align-items:end;gap:12px;margin:16px 0}.toolbar label{display:grid;gap:6px;font-size:13px;color:var(--pb-slate)}.toolbar input,.toolbar select{height:38px;padding:8px 12px;border:1px solid var(--pb-limestone);border-radius:3px;background:white;min-width:200px}.tableScroll{width:100%;min-width:0;max-width:100%;overflow:auto;overscroll-behavior-x:contain}.table{width:100%;min-width:1000px;border-collapse:collapse;text-align:left;font-size:14px}.directory .table th{font-size:13px;font-weight:600;color:var(--pb-slate);background:#fafaf7}.directory .table th,.directory .table td{padding:10px 10px;border-bottom:1px solid var(--pb-limestone);vertical-align:middle}.table td:first-child{min-width:180px}.table strong{font-size:15px;font-weight:600;line-height:1.4}.table td:nth-child(6),.table td:last-child{white-space:nowrap;overflow-wrap:normal}.table small{display:block;color:var(--pb-slate);font-size:12px;line-height:1.45;margin-top:3px}.table tr:hover td{background:#fcfcf9}.status{display:inline-block;font-size:12px;padding:4px 7px;color:var(--pb-slate);background:#f1f1eb;white-space:nowrap}.status[data-status="approved"]{background:#edf3ed;color:var(--pb-forest)}.status[data-status="pending_review"],.status[data-status="changes_requested"]{background:#f8f2e7;color:#795018}.status[data-status="rejected"]{background:#fbefed;color:var(--pb-danger)}.action{display:inline-flex;gap:6px;font-size:13px;color:var(--pb-forest)}.empty{display:grid;place-items:center;gap:12px;padding:60px 15px;color:var(--pb-slate)}.skeletons{display:grid;gap:12px}.tableScroll:focus-visible{outline:2px solid var(--pb-forest);outline-offset:3px}@media(max-width:700px){.toolbar{flex-direction:column;align-items:stretch}.toolbar input,.toolbar select{width:100%;min-width:0}.header{align-items:start}.count{max-width:90px;text-align:right}}
+/* PropBank Admin — Properties Directory (Hairline Editorial Table) */
+.directory {
+  color: #0f172a;
+  font-family: var(--pb-ui, var(--font-manrope), system-ui, sans-serif);
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin: 28px 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e5e8ee;
+}
+
+.header h2 {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+  margin: 4px 0 0;
+}
+
+.kicker {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #9a6f30;
+}
+
+.count {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #667085;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0 18px;
+}
+
+.toolbar label {
+  display: grid;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #475467;
+}
+
+.toolbar input,
+.toolbar select {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid #d2d7e0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  min-width: 210px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.toolbar input:focus-visible,
+.toolbar select:focus-visible {
+  outline: 2px solid #9a6f30;
+  outline-offset: 2px;
+}
+
+.tableScroll {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  border-top: 1px solid #e5e8ee;
+  scrollbar-width: thin;
+}
+
+.table {
+  width: 100%;
+  min-width: 960px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13.5px;
+}
+
+.directory .table th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #667085;
+  background: #f9fafb;
+  white-space: nowrap;
+}
+
+.directory .table th,
+.directory .table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e5e8ee;
+  vertical-align: middle;
+}
+
+.table td:first-child {
+  min-width: 190px;
+}
+
+.table strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #0f172a;
+}
+
+.table td:nth-child(3) {
+  text-transform: capitalize;
+}
+
+.table td:nth-child(6),
+.table td:last-child {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.table small {
+  display: block;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.table tr:hover td {
+  background: #f8f9fc;
+}
+
+/* Refined Semantic Status Pills */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #e2e6ed;
+  color: #475467;
+  background: #f3f5f8;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+.status[data-status="approved"] {
+  background: #ebf7f2;
+  color: #0c5a40;
+  border-color: #c7e7d9;
+}
+
+.status[data-status="pending_review"],
+.status[data-status="changes_requested"] {
+  background: #fef6e8;
+  color: #8a510c;
+  border-color: #f3dfb6;
+}
+
+.status[data-status="rejected"] {
+  background: #fef1f0;
+  color: #9a2520;
+  border-color: #f4ccc7;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.action:hover {
+  color: #9a6f30;
+}
+
+.empty {
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  padding: 56px 16px;
+  color: #667085;
+  text-align: center;
+  border-bottom: 1px solid #e5e8ee;
+}
+
+.skeletons {
+  display: grid;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.tableScroll:focus-visible {
+  outline: 2px solid #9a6f30;
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .toolbar input,
+  .toolbar select {
+    width: 100%;
+    min-width: 0;
+  }
+  .header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+  }
+  .count {
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .directory * {
+    transition: none !important;
+  }
+}

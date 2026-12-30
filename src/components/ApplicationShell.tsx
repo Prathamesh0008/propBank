@@ -43,6 +43,6 @@ export default function ApplicationShell({children}:{children:ReactNode}){
     if(!authRoute)return loading;
     return <div className="min-h-screen bg-[#f8f6f0]">{children}</div>;
   }
-  if(isAdmin)return <div className="min-h-screen"><FormValidationFeedback/><SiteHeader adminMode/>{children}</div>;
+  if(isAdmin)return <div className="min-h-screen"><FormValidationFeedback/>{pathname==='/my-account'&&<SiteHeader adminMode/>}{children}</div>;
   return <div className="flex min-h-screen flex-col"><FormValidationFeedback/><SiteHeader/><PublicMain>{children}</PublicMain><SiteFooter/>{process.env.NODE_ENV==='development'&&<DemoFormAutofill/>}</div>;
 }

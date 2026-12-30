@@ -1,3 +1,91 @@
-.toolbar{display:flex;flex-wrap:wrap;gap:.75rem;margin-bottom:1rem}.toolbar select,.toolbar input{min-height:2.5rem;border:1px solid #d4d0c5;border-radius:.25rem;background:#f8f6f0;padding:.45rem .65rem;color:#242b28}.tableWrap{overflow-x:auto;border-top:1px solid #d4d0c5}.table{width:100%;border-collapse:collapse;font-size:.875rem}.table th,.table td{padding:.8rem .65rem;border-bottom:1px solid #e6e1d6;text-align:left;vertical-align:top}.table th{color:#565c56;font-weight:600}.status{text-transform:capitalize}.retry{border:1px solid #a25c42;border-radius:.25rem;padding:.4rem .65rem;color:#a25c42}.retry:disabled{cursor:not-allowed;opacity:.5}.message{padding:1rem 0;color:#565c56}@media(max-width:640px){.toolbar>*{width:100%}.table{min-width:680px}}
+/* PropBank Admin — Email Deliveries */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
 
-.dateFilter{width:190px;max-width:100%}
+.toolbar select,
+.toolbar input {
+  min-height: 38px;
+  border: 1px solid #d2d7e0;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 6px 12px;
+  color: #0f172a;
+  font-size: 13px;
+}
+
+.dateFilter {
+  width: 190px;
+  max-width: 100%;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  border-top: 1px solid #e5e8ee;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.table th,
+.table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e5e8ee;
+  text-align: left;
+  vertical-align: top;
+}
+
+.table th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: #f9fafb;
+  color: #667085;
+}
+
+.status {
+  text-transform: capitalize;
+}
+
+.retry {
+  border: 1px solid #d2d7e0;
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 6px 12px;
+  color: #9a6f30;
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.retry:hover:not(:disabled) {
+  background: #fef6e8;
+  border-color: #d4a96a;
+}
+
+.retry:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.message {
+  padding: 14px 0;
+  color: #667085;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .toolbar > * {
+    width: 100%;
+  }
+  .table {
+    min-width: 680px;
+  }
+}

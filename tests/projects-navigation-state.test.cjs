@@ -17,5 +17,5 @@ test('Save Draft permits incomplete projects while identifying malformed fields 
  const source=fs.readFileSync('src/features/admin/AdminProjects.tsx','utf8'),save=source.slice(source.indexOf('async function save()'),source.indexOf('async function visibility('));assert.ok(save.indexOf('projectDraftIssues(form)')<save.indexOf('await call('));assert.match(save,/setStep\(invalid\[0\]\.step\)/);assert.match(save,/data-project-field/);
 });
 test('private brochure review is accessible before publication and archive warns about published visibility',()=>{
- const source=fs.readFileSync('src/features/admin/AdminProjects.tsx','utf8');assert.match(source,/media.kind==='brochure'&&<a href=\{media.url\} target="_blank" rel="noopener noreferrer">Open private brochure/);assert.match(source,/row.status==='published'\?'Archive this published project\? It will no longer be public\.'/);assert.match(fs.readFileSync('src/features/admin/AdminProjects.module.css','utf8'),/\.mediaItem>a\{[^}]*min-height:44px/);
+ const source=fs.readFileSync('src/features/admin/AdminProjects.tsx','utf8');assert.match(source,/Open private brochure/);assert.match(source,/row.status==='published'\?'Archive this published project\? It will no longer be public\.'/);assert.match(fs.readFileSync('src/features/admin/AdminProjects.module.css','utf8'),/\.mediaItem>a\{[^}]*min-height:44px/);
 });

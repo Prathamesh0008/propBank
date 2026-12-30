@@ -1,5 +1,5 @@
 "use client";
-import {propertyPricing, propertyOccupancy} from '@/lib/property-presentation';
+import {propertyPricing, adminPropertyStatus} from '@/lib/property-presentation';
 import {adminTenantTerms} from '@/lib/admin-property-display';
 
 import {formatPropertyAddress,propertyAddressRows} from "@/lib/property-address";
@@ -124,7 +124,7 @@ const AdminPropertyDetailsDialog: React.FC<AdminPropertyDetailsDialogProps> = ({
     const money=(value?:string|number|null)=>value!==undefined&&value!==null&&value!==''&&Number.isFinite(Number(value))?`₹${Number(value).toLocaleString('en-IN',{maximumFractionDigits:2})}`:undefined;
     const rentalPurpose=['rent','sell_rent'].includes(property.listingType||'');
     const salePurpose=['sell','sell_rent','pre_leased'].includes(property.listingType||'');
-    const occupancy=property.adminOccupancy||propertyOccupancy(property);
+    const propertyStatus=adminPropertyStatus(property);
     const tenantRows=[...(property.tenants||[]).map(tenant=>({...tenant,...property.adminTenants?.find(active=>active.id===tenant.id)})),...(property.adminTenants||[]).filter(active=>!(property.tenants||[]).some(tenant=>tenant.id===active.id))];
 
     const financialHasData=[property.carpetArea,property.constructedArea,property.plotArea,property.sellingPrice,property.expectedRent,property.monthlyRent,property.maintenanceCharges,property.securityDeposit,property.paymentDueDate,property.listingType].some(hasValue);
@@ -132,12 +132,12 @@ const AdminPropertyDetailsDialog: React.FC<AdminPropertyDetailsDialogProps> = ({
     const agreementHasData=[property.securityDeposit,property.agreementPeriod,property.agreementStartDate,property.agreementEndDate,property.noticePeriod,property.lockInPeriod,property.paymentDueDate,property.escalationPercentage,property.escalationAmount,property.maintenanceToBePaidBy,property.agreementStatus,property.preLeased?.leaseStartDate,property.preLeased?.leaseEndDate].some(hasValue)||!!property.rentSchedule?.length||!!property.nextAgreementDraft;
     const sections=[['overview','Overview'],...(property.listingType!=='manage'&&financialHasData?[['financials','Financials']]:[]),...(rentalPurpose||property.listingType==='pre_leased')&&agreementHasData?[['agreement','Agreement']]:[],...(property.furnishedChecklist?.length?[['inventory','Inventory']]:[]),['documents','Documents'],['services','Services & Inspections'],['activity','Activity History']];
     return <Dialog open={isOpen} onOpenChange={onOpenChange}><DialogContent className={styles.detailsDialog}>
-    <DialogHeader className={styles.dialogHeading}><button type="button" className={styles.back} onClick={()=>onOpenChange(false)}>Back to properties</button><div className={styles.identity}>{property.images?.[0]&&<SessionMediaImage src={property.images[0]} alt="" className={styles.thumbnail}/>}<div><DialogTitle>{propertyName}</DialogTitle><DialogDescription>{propertyLocation}</DialogDescription><p className={styles.reference}>{property.id} / {[property.propertyCategory||property.propertyType,property.configuration,property.unitNumber].filter(Boolean).map(value=>humanLabel(String(value))).join(' / ')}</p></div></div><div className={styles.headerStatus}><span>{purposeLabel(property.listingType)}</span><span>{occupancy}</span><span className={styles.moderationBadge}>{humanLabel(property.moderationStatus||'unreviewed')}</span></div></DialogHeader>
+    <DialogHeader className={styles.dialogHeading}><button type="button" className={styles.back} onClick={()=>onOpenChange(false)}>Back to properties</button><div className={styles.identity}>{property.images?.[0]&&<SessionMediaImage src={property.images[0]} alt="" className={styles.thumbnail}/>}<div><DialogTitle>{propertyName}</DialogTitle><DialogDescription>{propertyLocation}</DialogDescription><p className={styles.reference}>{property.id} / {[property.propertyCategory||property.propertyType,property.configuration,property.unitNumber].filter(Boolean).map(value=>humanLabel(String(value))).join(' / ')}</p></div></div><div className={styles.headerStatus}><span>{purposeLabel(property.listingType)}</span>{propertyStatus&&propertyStatus.toLowerCase()!==purposeLabel(property.listingType).toLowerCase()&&<span>{propertyStatus}</span>}<span className={styles.moderationBadge}>{humanLabel(property.moderationStatus||'unreviewed')}</span></div></DialogHeader>
     <div className={styles.summary} aria-label="Property highlights">
     {rentalPurpose&&<><DataRow label={propertyPricing(property).label} value={money(propertyPricing(property).amount)}/><DataRow label="Security deposit" value={money(property.securityDeposit)}/><DataRow label="Carpet area" value={area(property.carpetArea,property.carpetAreaUnit||property.areaUnit)}/></>}
     {salePurpose&&!rentalPurpose&&<><DataRow label="Selling price" value={money(property.sellingPrice)}/>{property.listingType==='pre_leased'?<><DataRow label="Reported monthly income" value={money(property.investment?.monthlyRentalIncome??property.preLeased?.monthlyRentalIncome)}/><DataRow label="Lease expiry" value={formatDate(property.investment?.leaseEndDate||property.preLeased?.leaseEndDate)}/></>:<DataRow label="Carpet area" value={area(property.carpetArea,property.carpetAreaUnit||property.areaUnit)}/>}</>}
     {property.listingType==='manage'&&<><DataRow label="Management" value="Private registration"/><DataRow label="Property status" value={property.status}/><DataRow label="Carpet area" value={area(property.carpetArea,property.carpetAreaUnit||property.areaUnit)}/></>}
-    <DataRow label="Occupancy" value={occupancy}/></div>
+    <DataRow label="Property Status" value={propertyStatus}/></div>
 
     <nav className={styles.sectionNav} aria-label="Property detail sections">{sections.map(([id,label])=><button key={id} type="button" aria-current={activeSection===id?'page':undefined} onClick={()=>selectSection(id)}>{label}</button>)}</nav><div ref={bodyRef} className={styles.workspace}><div className={styles.sectionBody}>
     <section hidden={activeSection!=='overview'}>{/* Basic Info */}

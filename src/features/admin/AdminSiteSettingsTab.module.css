@@ -1,7 +1,51 @@
-/* Configuration fields remain functional and visually consistent. */
-.settings{font-family:var(--font-manrope),sans-serif;color:#242b28;background:transparent;border:0;border-radius:0;box-shadow:none}
-.settings label{color:#414943;line-height:1.6}.settings input,.settings textarea,.settings select{accent-color:#a25c42}
-.input{background:#fffefa;border:1px solid #c9c7bc;border-radius:5px;min-height:44px;color:#242b28;outline-offset:2px}
-.input:focus-visible{outline:2px solid #a25c42;border-color:#a25c42}
-@media(max-width:650px){.settings{min-width:0}.settings input{max-width:100%}}
-.settings{font-family:var(--pb-ui)}.settings h2{font-weight:500}.settings input,.settings textarea,.settings select{accent-color:var(--pb-forest)}.input{background:white;border-color:var(--pb-limestone);border-radius:3px}
+/* PropBank Admin — Site Settings */
+.settings {
+  font-family: var(--pb-ui, var(--font-manrope), system-ui, sans-serif);
+  color: #0f172a;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.settings h2 {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+}
+
+.settings label {
+  color: #344054;
+  line-height: 1.55;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings input,
+.settings textarea,
+.settings select {
+  accent-color: #11151d;
+}
+
+.input {
+  background: #ffffff;
+  border: 1px solid #d2d7e0;
+  border-radius: 6px;
+  min-height: 40px;
+  color: #0f172a;
+  outline-offset: 2px;
+}
+
+.input:focus-visible {
+  outline: 2px solid #9a6f30;
+  border-color: #11151d;
+}
+
+@media (max-width: 650px) {
+  .settings {
+    min-width: 0;
+  }
+  .settings input {
+    max-width: 100%;
+  }
+}

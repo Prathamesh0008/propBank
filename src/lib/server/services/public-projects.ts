@@ -1,14 +1,14 @@
 import 'server-only';
 import {createHash} from 'node:crypto';
 export const projectSnapshotDigest=(snapshot:unknown)=>createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
-import {projectDraftSchema,projectPublicationIssues} from '@/lib/new-project-domain';
+import {projectDraftSchema,projectPublicationIssues,projectCarpetAreaBounds,isProjectApprovalDocumentKind,isProjectPdfMedia} from '@/lib/new-project-domain';
 import {getDatabase} from '../firestore';
 import {ApiError,jsonResponse} from '../http';
 import {projectSortKeys} from '@/lib/project-sort-index';
 
 // Public projection is an allowlist. No builder contacts, internal audit data,
 // storage keys or draft content are returned.
-const keys=['name','developerName','category','categories','constructionStatus','description','location','phases','configurations','amenities','media'] as const;
+const keys=['name','developerName','category','categories','constructionStatus','description','location','phases','configurations','amenities','media','constructionProgress'] as const;
 export function publicProject(id:string,raw:FirebaseFirestore.DocumentData){
  if(raw.status!=='published'||raw.publicApproved!==true)return null;
  const source=raw.publishedSnapshot||raw,input=Object.fromEntries(keys.filter(key=>source[key]!==undefined).map(key=>[key,source[key]])),parsed=projectDraftSchema.safeParse(input);
@@ -17,10 +17,15 @@ export function publicProject(id:string,raw:FirebaseFirestore.DocumentData){
  const p=parsed.data;
  // User-authored text may contain direct contact details; fail closed until it
  // has been cleaned rather than leaking them through any public projection.
- const text=[p.name,p.developerName,p.description,p.location.state,p.location.city,p.location.locality,...p.amenities,...p.configurations.map(c=>c.unitType),...p.phases.flatMap(v=>[v.name,v.registrationNumber,v.exemptionReason])];
+ const publishedProgress=(p.constructionProgress||[]).filter(t=>t.status==='published').map(t=>({...t,updates:(t.updates||[]).filter(u=>u.status==='published')}));
+ const publishedConstructionPhotoUrls=new Set<string>(publishedProgress.flatMap(t=>[...(t.photoUrls||[]),...(t.updates||[]).flatMap(u=>u.photoUrls||[])]));
+ const publicMediaSource=(p.media||[]).filter(m=>m.kind!=='exemption_evidence'&&(m.kind!=='construction_photo'||publishedConstructionPhotoUrls.has(m.url))&&(m.kind!=='brochure'||m.brochureReviewed)&&(!isProjectApprovalDocumentKind(m.kind)||m.publicApproved===true&&m.documentReviewed===true));
+ const text=[p.name,p.developerName,p.description,p.location.state,p.location.city,p.location.locality,...p.amenities,...p.configurations.map(c=>c.unitType),...p.phases.flatMap(v=>[v.name,v.registrationNumber,v.exemptionReason]),...publicMediaSource.flatMap(m=>[m.title||'',m.description||'',m.issuingAuthority||'',m.approvalScope||'']),...publishedProgress.flatMap(t=>[t.towerName,t.currentStage,t.nextMilestone||'',t.description||'',...(t.milestones||[]).map(m=>m.remarks||''),...(t.updates||[]).flatMap(u=>[u.currentStage,u.milestoneChanges||'',u.description||''])])];
  if(text.some(value=>/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(value)||/\b(?:https?:\/\/|www\.)/i.test(value)||/(?:\+?91)?[6-9]\d{9}/.test(value.replace(/[\s().-]/g,''))))return null;
- const media=(p.media||[]).filter(m=>m.kind!=='exemption_evidence'&&(m.kind!=='brochure'||m.brochureReviewed)).map(m=>({kind:m.kind,configurationId:m.configurationId,phaseId:m.phaseId,url:`/api/projects/${encodeURIComponent(id)}/media/${m.url.slice(11,47)}`}));
- return {id,name:p.name,developerName:p.developerName,category:p.category,categories:p.categories,constructionStatus:p.constructionStatus,description:p.description,location:{state:p.location.state,city:p.location.city,locality:p.location.locality},phases:p.phases.map(({id,name,registrationType,registrationNumber,exemptionReason,constructionStatus,possessionDate,towers,floors,units})=>({id,name,registrationType,registrationNumber,exemptionReason,constructionStatus,possessionDate,towers,floors,units})),configurations:p.configurations,amenities:p.amenities,media};
+ const projectMediaUrl=(rawUrl:string)=>`/api/projects/${encodeURIComponent(id)}/media/${rawUrl.slice(11,47)}${rawUrl.endsWith('#file.pdf')?'#file.pdf':''}`;
+ const media=publicMediaSource.map(m=>{const pdf=isProjectPdfMedia(m);return {kind:m.kind,configurationId:m.configurationId,phaseId:m.phaseId,url:projectMediaUrl(m.url),...(m.title?{title:m.title}:{}),...(m.description?{description:m.description}:{}),...(m.exactCarpetArea!==undefined?{exactCarpetArea:m.exactCarpetArea}:{}),...(m.issuingAuthority?{issuingAuthority:m.issuingAuthority}:{}),...(m.referenceNumber?{referenceNumber:m.referenceNumber}:{}),...(m.issueDate?{issueDate:m.issueDate}:{}),...(m.approvalScope?{approvalScope:m.approvalScope}:{}),...(pdf?{fileType:'pdf' as const}:{fileType:'image' as const}),...(m.kind==='brochure'?{brochureReviewed:m.brochureReviewed}:{}),...(isProjectApprovalDocumentKind(m.kind)?{publicApproved:true,documentReviewed:true}:{})};});
+ const constructionProgress=publishedProgress.map(t=>({...t,photoUrls:(t.photoUrls||[]).map(projectMediaUrl),updates:(t.updates||[]).map(u=>({...u,photoUrls:(u.photoUrls||[]).map(projectMediaUrl)}))}));
+ return {id,name:p.name,developerName:p.developerName,category:p.category,categories:p.categories,constructionStatus:p.constructionStatus,description:p.description,location:{state:p.location.state,city:p.location.city,locality:p.location.locality},phases:p.phases.map(({id,name,registrationType,registrationNumber,exemptionReason,constructionStatus,possessionDate,towers,floors,units})=>({id,name,registrationType,registrationNumber,exemptionReason,constructionStatus,possessionDate,towers,floors,units})),configurations:p.configurations,amenities:p.amenities,media,...(constructionProgress.length?{constructionProgress}:{})};
 }
 type Published=NonNullable<ReturnType<typeof publicProject>>;
 export function matchingProjectConfigurations(project:Published,params:URLSearchParams){
@@ -32,7 +37,7 @@ export function matchingProjectConfigurations(project:Published,params:URLSearch
  if(name&&!project.name.toLocaleLowerCase().includes(name)||developer&&!project.developerName.toLocaleLowerCase().includes(developer)||status&&project.constructionStatus!==status)return [];
  const min=Number(params.get('min')||0),max=params.get('max')?Number(params.get('max')):Infinity,minArea=Number(params.get('minArea')||0),maxArea=params.get('maxArea')?Number(params.get('maxArea')):Infinity,possession=params.get('possessionBefore')||'';
  if(!Number.isFinite(min)||min<0||Number.isNaN(max)||max<min||!Number.isFinite(minArea)||minArea<0||Number.isNaN(maxArea)||maxArea<minArea||possession&&!/^\d{4}-\d{2}-\d{2}$/.test(possession))throw new ApiError(400,'Invalid search range');
- return project.configurations.filter(c=>{const sqft=c.areaUnit==='sq_m'?c.carpetArea*10.7639104167:c.carpetArea,match=/^(\d+)\s*(\+)?\s*bhk(\+)?$/i.exec(c.unitType.trim()),bedrooms=match?Number(match[1]):0,bhkMatch=!bhk||c.category==='residential'&&!!match&&(bhk==='5+'?bedrooms>=5:bedrooms===Number(bhk)&&!match[2]&&!match[3]);return (!category||c.category===category)&&(!unit||c.unitType.toLocaleLowerCase().includes(unit))&&bhkMatch&&c.minimumPrice<=max&&(c.maximumPrice||c.minimumPrice)>=min&&sqft>=minArea&&sqft<=maxArea&&(!possession||project.phases.some(p=>p.id===c.phaseId&&!!p.possessionDate&&p.possessionDate<=possession));});
+ return project.configurations.filter(c=>{const area=projectCarpetAreaBounds(c),factor=area.unit==='sq_m'?10.7639104167:1,match=/^(\d+)\s*(\+)?\s*bhk(\+)?$/i.exec(c.unitType.trim()),bedrooms=match?Number(match[1]):0,bhkMatch=!bhk||c.category==='residential'&&!!match&&(bhk==='5+'?bedrooms>=5:bedrooms===Number(bhk)&&!match[2]&&!match[3]);return (!category||c.category===category)&&(!unit||c.unitType.toLocaleLowerCase().includes(unit))&&bhkMatch&&c.minimumPrice<=max&&(c.maximumPrice||c.minimumPrice)>=min&&area.end*factor>=minArea&&area.start*factor<=maxArea&&(!possession||project.phases.some(p=>p.id===c.phaseId&&!!p.possessionDate&&p.possessionDate<=possession));});
 }
 export function projectMatches(project:Published,params:URLSearchParams){return matchingProjectConfigurations(project,params).length>0;}
 const searchResult=(p:Published,params:URLSearchParams)=>({...p,matchingConfigurationIds:matchingProjectConfigurations(p,params).map(c=>c.id)});

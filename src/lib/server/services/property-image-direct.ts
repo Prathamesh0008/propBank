@@ -5,7 +5,7 @@ import {S3Client,GetObjectCommand,HeadObjectCommand,PutObjectCommand} from '@aws
 import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
 import {propertyImageUploadIssue,PROPERTY_IMAGE_MAX_BYTES} from '@/lib/property-image-upload';
 import {requireUser,type AuthenticatedUser} from '../auth';
-import {requireOwnerOrAdmin} from '../permissions';
+import {requireOwnerOrAdmin,isTenantSubmittedPropertyManager} from '../permissions';
 import {ApiError,jsonResponse} from '../http';
 import {getDatabase} from '../firestore';
 import {getR2Client,getR2Configuration} from '../r2';
@@ -25,7 +25,7 @@ async function authorizeProperty(user:AuthenticatedUser,id:string,tx?:FirebaseFi
   if(!validId(id))throw new ApiError(400,'Invalid property reference');
   const ref=getDatabase().collection('properties').doc(id),snapshot=tx?await tx.get(ref):await ref.get();
   if(!snapshot.exists)throw new ApiError(404,'Property not found');
-  requireOwnerOrAdmin(user,snapshot.data()||{});
+  if(!isTenantSubmittedPropertyManager(user,snapshot.data()||{}))requireOwnerOrAdmin(user,snapshot.data()||{});
 }
 function allowedOrigins(){
   const configured=process.env.PROPERTY_IMAGE_UPLOAD_ORIGINS||'https://prop-bank.vercel.app';

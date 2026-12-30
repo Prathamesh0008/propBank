@@ -4,7 +4,7 @@ const {isolated,users,properties,request,route,context}=require('./fixtures/nati
 
 test('public enquiry requires an Indian mobile and retains visit preferences as an enquiry',async()=>{
  const app=isolated({users,properties}),api=route(app,'admin/notifications');
- const base={type:'general_inquiry',inquiryType:'rent',propertyType:'residential',userName:'Guest',userEmail:'guest@test.invalid',userPhone:'9999999999'};
+ const base={type:'general_inquiry',inquiryType:'rent',propertyType:'residential',userName:'Guest',userEmail:'guest@test.invalid',userPhone:'9999999999',location:'Pune'};
  assert.equal((await api.POST(request('/admin/notifications',null,'POST',{...base,userPhone:'1234567890'}))).status,400);
  const response=await api.POST(request('/admin/notifications',null,'POST',{...base,requestVisit:true,visitDate:'2035-02-20',visitTime:'10:00 AM'}));
  assert.equal(response.status,201);assert.equal(Object.keys(app.state.visits||{}).length,0);

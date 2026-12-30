@@ -1,8 +1,67 @@
-/* Scoped admin people directory */
-.directory{color:#242b28;font-family:var(--font-manrope),sans-serif}
-.intro,.section{background:transparent;border:0;border-bottom:1px solid #dedbd2;border-radius:0;box-shadow:none}
-.intro{padding-bottom:12px}.section{padding-bottom:20px}
-.personRow{padding:15px 2px;border:0;border-top:1px solid #e5e0d7;border-radius:0;background:transparent;min-width:0}
-.personRow:hover{background:#f1eee7}.personRow h3{color:#242b28;letter-spacing:-.01em}
-@media(max-width:650px){.personRow{align-items:flex-start;flex-direction:column;gap:12px}.personRow>div{max-width:100%;min-width:0;flex-wrap:wrap}.directory{overflow-wrap:anywhere}}
-.directory{font-family:var(--pb-ui)}.personRow:hover{background:#fafaf7}.personRow h3{font-size:14px;font-weight:500}.intro h2{font-size:22px;font-weight:500}
+/* PropBank Admin — Agents & Users Directory */
+.directory {
+  color: #0f172a;
+  font-family: var(--pb-ui, var(--font-manrope), system-ui, sans-serif);
+  min-width: 0;
+}
+
+.intro,
+.section {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #e5e8ee;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.intro {
+  padding-bottom: 16px;
+}
+
+.intro h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+}
+
+.section {
+  padding-bottom: 24px;
+}
+
+.personRow {
+  padding: 15px 6px;
+  border: 0;
+  border-top: 1px solid #e5e8ee;
+  border-radius: 0;
+  background: transparent;
+  min-width: 0;
+  transition: background-color 120ms ease;
+}
+
+.personRow:hover {
+  background: #f8f9fc;
+}
+
+.personRow h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+}
+
+@media (max-width: 650px) {
+  .personRow {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .personRow > div {
+    max-width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .directory {
+    overflow-wrap: anywhere;
+  }
+}

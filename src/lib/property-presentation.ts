@@ -36,6 +36,23 @@ export function propertyOccupancy(property: PropertyRecord) {
   return confirmedAdminTenants(property).length ? 'Confirmed tenancy' : 'Occupancy unknown';
 }
 
+/** Presentation-only status for Admin tables and headers; never infers vacancy from a sale listing. */
+export function adminPropertyStatus(property: PropertyRecord): string {
+  const saleStatus = String(property.saleStatus || '').trim().toLowerCase();
+  const rentalStatus = String(property.rentalStatus || '').trim().toLowerCase();
+  const occupancy = String(property.adminOccupancy || '').trim().toLowerCase();
+  if (property.isSold === true || saleStatus === 'sold') return 'Sold';
+  if (confirmedAdminTenants(property).length > 0 || occupancy === 'occupied' || rentalStatus === 'rented' || property.isRented === true) return 'Rented';
+  if (occupancy === 'vacant') return 'Vacant';
+  const listingType = String(property.listingType || '').trim().toLowerCase();
+  if (listingType === 'sell') return 'For Sale';
+  if (listingType === 'sell_rent') return 'For Sale & Rent';
+  if (listingType === 'rent') return 'Available for Rent';
+  if (listingType === 'pre_leased') return 'Pre-Leased';
+  if (listingType === 'manage') return 'Private Management';
+  return '';
+}
+
 export function propertyAreaText(property: PropertyRecord, key:'carpetArea'|'constructedArea'|'plotArea') {
   const amount=validPropertyMoney(String(property[key]))?Number(property[key]):null;
   return amount===null?'Not recorded':`${amount.toLocaleString('en-IN')} ${property[`${key}Unit`]||property.areaUnit||'sq ft'}`;

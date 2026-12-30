@@ -61,5 +61,5 @@ test('admin inbox exposes enquiry and sanitized delivery state while public subm
 
 test('anonymous property enquiry is rejected while the privacy-safe public general enquiry remains available',async()=>{
   const app=setup(),api=route(app,'admin/notifications');assert.equal((await api.POST(request('/admin/notifications',null,'POST',{type:'property_enquiry',propertyId:'P'}))).status,401);
-  const general=await api.POST(request('/admin/notifications',null,'POST',{type:'general_inquiry',userName:'Guest',userEmail:'guest@test.invalid',userPhone:'9876543210',inquiryType:'rent',propertyType:'residential'}));assert.equal(general.status,201);
+  const general=await api.POST(request('/admin/notifications',null,'POST',{type:'general_inquiry',userName:'Guest',userEmail:'guest@test.invalid',userPhone:'9876543210',inquiryType:'rent',propertyType:'residential',location:'Pune'}));assert.equal(general.status,201);
 });

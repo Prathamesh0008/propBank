@@ -1,38 +1,274 @@
 /* Shared admin/agent inbox presentation; behaviour remains in EnquiryInbox.tsx. */
-.inbox { margin: 30px 0; padding: 18px 0 28px; border-top: 1px solid #d8d5cd; display: grid; gap: 16px; font-family: var(--font-manrope), Manrope, sans-serif; color: #242b28; }
-.heading { font-size: clamp(1.45rem,2.8vw,2rem); letter-spacing: -.045em; font-weight: 600; }
-.inbox > p { font-size: .92rem; line-height: 1.65; color: #5e645c; max-width: 72ch; }
-.inbox > button { justify-self: start; border-radius: 3px; }
-.enquiry { border: 0; border-top: 1px solid #d8d5cd; border-radius: 0; background: transparent; box-shadow: none; }
-.enquiryHeader { padding: 22px 0 8px; }
-.enquiryTitle { font-size: 1.18rem; font-weight: 600; letter-spacing: -.025em; }
-.enquiryBody { padding: 0 0 26px; display: grid; gap: 14px; }
-.address { font-size: .92rem; color: #626860; overflow-wrap: anywhere; }
-.customer { font-size: .88rem; color: #3d4741; overflow-wrap: anywhere; }
-.message { padding: 12px 0; border-top: 1px solid #e2ded6; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
-.enquiryBody label { display: grid; gap: 5px; font-size: .86rem; font-weight: 500; }
-.enquiryBody select, .enquiryBody textarea { border: 1px solid #cbc9c0; border-radius: 3px; background: #fffdf8; color: #242b28; }
-.enquiryBody select:focus-visible, .enquiryBody textarea:focus-visible { outline: 2px solid #a25c42; outline-offset: 2px; }
-.enquiryBody button { border-radius: 3px; }
-.history { padding: 12px 0; border-top: 1px solid #d8d5cd; font-size: .89rem; }
-.history summary { cursor: pointer; font-weight: 600; }
-.history li { padding: 8px 0; border-bottom: 1px solid #e2ded6; line-height: 1.5; }
-@media (min-width: 800px) { .enquiryBody > .message { max-width: 76ch; } }
-.adminEnquiry { min-width: 0; padding: 16px 18px; border: 1px solid #ded8c9; border-radius: 10px; background: #fffdf8; display: grid; gap: 10px; scroll-margin-top: 112px; }
-.targeted { border-color: #ab842d; box-shadow: 0 0 0 2px #ab842d33; }
-.adminTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.adminTop h3 { font-size: 1.08rem; font-weight: 650; color: #0d203b; line-height: 1.3; }
-.adminCustomer { color: #4e5661; font-size: .92rem; }
-.adminStatus { flex: none; color: #0d203b; background: #f4efe3; border: 1px solid #e4d7b4; border-radius: 999px; padding: 3px 10px; font-size: .78rem; font-weight: 650; }
-.adminContact { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .88rem; }
-.adminContact a { color: #17365b; overflow-wrap: anywhere; }
-.adminMessage { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; font-size: .92rem; margin: 0; }
-.adminTime { color: #596271; font-size: .82rem; }
-.adminActions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
-.adminActions label { display: grid; gap: 4px; font-size: .82rem; color: #34465f; }
-.adminActions select { min-height: 40px; min-width: 130px; padding: 6px 10px; border: 1px solid #cfc7b6; border-radius: 6px; background: #fff; color: #0d203b; }
-.adminActions button { min-height: 40px; }
-.adminDetails { border-top: 1px solid #e8e2d6; padding-top: 8px; color: #4e5661; font-size: .85rem; overflow-wrap: anywhere; }
-.adminDetails summary { cursor: pointer; color: #0d203b; font-weight: 600; }
-.adminDetails p,.adminDetails li { margin-top: 6px; }
-@media (max-width: 560px) { .adminEnquiry { padding: 14px; } .adminTop { flex-wrap: wrap; } .adminActions { width: 100%; } .adminActions label { flex: 1; } .adminActions select { width: 100%; } }
+.inbox {
+  margin: 24px 0;
+  padding: 16px 0 28px;
+  border-top: 1px solid #e5e8ee;
+  display: grid;
+  gap: 0;
+  font-family: var(--pb-ui, var(--font-manrope), system-ui, sans-serif);
+  color: #0f172a;
+}
+
+.heading {
+  font-size: clamp(20px, 2vw, 24px);
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.inbox > p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #667085;
+  max-width: 72ch;
+}
+
+.inbox > button {
+  justify-self: start;
+  border-radius: 6px;
+}
+
+.enquiry {
+  border: 0;
+  border-top: 1px solid #e5e8ee;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.enquiryHeader {
+  padding: 20px 0 8px;
+}
+
+.enquiryTitle {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.enquiryBody {
+  padding: 0 0 22px;
+  display: grid;
+  gap: 12px;
+}
+
+.address {
+  font-size: 13px;
+  color: #667085;
+  overflow-wrap: anywhere;
+}
+
+.customer {
+  font-size: 13px;
+  color: #344054;
+  overflow-wrap: anywhere;
+}
+
+.message {
+  padding: 12px 0;
+  border-top: 1px solid #edf0f4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-size: 13.5px;
+  color: #344054;
+}
+
+.enquiryBody label {
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.enquiryBody select,
+.enquiryBody textarea {
+  border: 1px solid #d2d7e0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.enquiryBody select:focus-visible,
+.enquiryBody textarea:focus-visible {
+  outline: 2px solid #9a6f30;
+  outline-offset: 2px;
+}
+
+.enquiryBody button {
+  border-radius: 6px;
+}
+
+.history {
+  padding: 12px 0;
+  border-top: 1px solid #e5e8ee;
+  font-size: 13px;
+}
+
+.history summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.history li {
+  padding: 8px 0;
+  border-bottom: 1px solid #edf0f4;
+  line-height: 1.5;
+}
+
+@media (min-width: 800px) {
+  .enquiryBody > .message {
+    max-width: 76ch;
+  }
+}
+
+/* Admin Enquiries — Open hairline rows (no nested card soup) */
+.adminEnquiry {
+  min-width: 0;
+  padding: 18px 8px;
+  border: 0;
+  border-bottom: 1px solid #e5e8ee;
+  border-radius: 0;
+  background: transparent;
+  display: grid;
+  gap: 10px;
+  scroll-margin-top: 112px;
+  transition: background-color 120ms ease;
+}
+
+.adminEnquiry:hover {
+  background: #f9fafc;
+}
+
+.targeted {
+  border-left: 3px solid #9a6f30;
+  background: #fcfaf6;
+  padding-left: 16px;
+}
+
+.adminTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.adminTop h3 {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.adminCustomer {
+  color: #475467;
+  font-size: 13px;
+}
+
+.adminStatus {
+  flex: none;
+  color: #8a510c;
+  background: #fef6e8;
+  border: 1px solid #f3dfb6;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.adminContact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+}
+
+.adminContact a {
+  color: #0f172a;
+  text-decoration: underline;
+  text-decoration-color: #c5ccd8;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.adminMessage {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: 13.5px;
+  color: #344054;
+  margin: 0;
+}
+
+.adminTime {
+  color: #667085;
+  font-size: 12px;
+}
+
+.adminActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.adminActions label {
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475467;
+}
+
+.adminActions select {
+  min-height: 36px;
+  min-width: 136px;
+  padding: 5px 10px;
+  border: 1px solid #d2d7e0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+}
+
+.adminActions button {
+  min-height: 36px;
+}
+
+.adminDetails {
+  border-top: 1px solid #edf0f4;
+  padding-top: 8px;
+  color: #475467;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.adminDetails summary {
+  cursor: pointer;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.adminDetails p,
+.adminDetails li {
+  margin-top: 6px;
+}
+
+@media (max-width: 560px) {
+  .adminEnquiry {
+    padding: 14px 4px;
+  }
+  .adminTop {
+    flex-wrap: wrap;
+  }
+  .adminActions {
+    width: 100%;
+  }
+  .adminActions label {
+    flex: 1;
+  }
+  .adminActions select {
+    width: 100%;
+  }
+}

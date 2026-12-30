@@ -30,6 +30,7 @@ function harness(record={},uid='owner'){
   if(name==='./FurnishedChecklistModal')return {FurnishedChecklistModal:'FurnishedChecklistModal'};
   if(name==='@/components/StructuredAddressFields'||name==='@/components/AmountInWords'||name==='@/components/NextAgreementFields')return {__esModule:true,default:name};
   if(name==='../../services/uploadService')return {uploadBase64Image:async()=>{throw Error('No storage uploads in tests');}};
+  if(name==='@/services/propertyImageUpload')return {uploadPropertyImage:async()=>{throw Error('No storage uploads in tests');}};
   if(name.startsWith('@/lib/'))return app.load(name);
   return require(name);
  });

@@ -53,6 +53,9 @@ export async function postNotification(request:Request) {
   if(req.type==='property_enquiry'&&req.propertyId) {const property=await getProperty(s(req.propertyId));if(!property||property.listingType==='manage')throw new ApiError(404,'Available property not found');if(!publicListing(property)&&actor)await propertyMember(actor,s(req.propertyId));}
   if(req.type==='general_inquiry') {
     req.userName=s(req.userName).trim();req.userEmail=s(req.userEmail).trim().toLowerCase();
+    const location=s(req.location).trim();
+    if(!location||location.length>160)throw new ApiError(400,'Enter a city or preferred locality (160 characters or fewer)');
+    req.location=location;
     const normalizedPhone=indianMobile(s(req.userPhone));if(!normalizedPhone)throw new ApiError(400,'Enter a valid Indian mobile number');req.userPhone=normalizedPhone;
     req.propertyId='';req.serviceImage='';req.adminImage='';
     if(s(req.message).length>4000||s(req.title).length>200)throw new ApiError(400,'Enquiry details exceed the allowed size');

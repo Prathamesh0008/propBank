@@ -18,12 +18,14 @@ export default function RouteGuard({ children, admin = false }: { children: Reac
   const [adminError,setAdminError]=useState(''),[adminAttempt,setAdminAttempt]=useState(0);
   const [verifiedUid, setVerifiedUid] = useState<string | null>(null);
   const verifiedUidRef=useRef<string|null>(null);
+  const verifiedAttemptRef=useRef<number>(-1);
   useEffect(()=>{routerRef.current=router;},[router]);
   useEffect(() => {
     if (loading) return;
     if (profileStatus === 'unavailable'||profileStatus==='checking'||profileStatus==='incomplete'||profileStatus==='unverified') return;
     if (!uid) {
       verifiedUidRef.current=null;
+      verifiedAttemptRef.current=-1;
       setVerifiedUid(null);
       const intended=`${window.location.pathname}${window.location.search}${window.location.hash}`;
       const target=`/auth?next=${encodeURIComponent(intended)}`;
@@ -33,7 +35,12 @@ export default function RouteGuard({ children, admin = false }: { children: Reac
     redirecting.current='';
     if (!admin) {
       verifiedUidRef.current=null;
+      verifiedAttemptRef.current=-1;
       setVerifiedUid(null);
+      return;
+    }
+    if(verifiedUidRef.current===uid&&verifiedAttemptRef.current===adminAttempt){
+      if(verifiedUid!==uid)setVerifiedUid(uid);
       return;
     }
     const controller = new AbortController();
@@ -44,11 +51,11 @@ export default function RouteGuard({ children, admin = false }: { children: Reac
         if (!response.ok) throw new Error([401,403].includes(response.status)?"Access denied":"Unable to verify administrative access. Please retry.");
         const data = await response.json();
         if (data.user?.role !== "admin") throw new Error("Access denied");
-        if(!controller.signal.aborted){verifiedUidRef.current=uid;setVerifiedUid(uid);}
+        if(!controller.signal.aborted){verifiedUidRef.current=uid;verifiedAttemptRef.current=adminAttempt;setVerifiedUid(uid);}
       }).catch(error => {
         if (controller.signal.aborted) return;
         if(error instanceof Error&&error.message==="Access denied"){
-          verifiedUidRef.current=null;setVerifiedUid(null);
+          verifiedUidRef.current=null;verifiedAttemptRef.current=-1;setVerifiedUid(null);
           toast({ title: "Access Denied", description: "You do not have administrative privileges.", variant: "destructive" });
           routerRef.current.replace("/");
           return;
@@ -60,7 +67,7 @@ export default function RouteGuard({ children, admin = false }: { children: Reac
         setAdminError("Unable to verify administrative access. Please retry.");
       });
     return () => controller.abort();
-  }, [uid, loading, profileStatus, admin, adminAttempt, toast]);
+  }, [uid, loading, profileStatus, admin, adminAttempt, toast, verifiedUid]);
   const verifiedAdminSession=!!(admin&&user&&verifiedUid===user.uid&&['complete','checking'].includes(profileStatus));
   if (!loading && profileStatus === 'unavailable') return (
     <main className="flex min-h-[70vh] items-center justify-center px-4">

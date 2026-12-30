@@ -906,6 +906,12 @@ export const AdminServiceRequestsTab: React.FC<AdminServiceRequestsTabProps> = (
                                       <span className="text-xs text-muted-foreground">Property Type:</span>
                                       <p className="text-sm font-medium capitalize">{notification.propertyType || 'Not specified'}</p>
                                     </div>
+                                    {notification.location?.trim() && (
+                                      <div>
+                                        <span className="text-xs text-muted-foreground">Location:</span>
+                                        <p className="text-sm font-medium">{notification.location}</p>
+                                      </div>
+                                    )}
                                     {notification.propertyType === 'residential' && parseBhkSelections(notification.bhk).length > 0 && (
                                       <div>
                                         <span className="text-xs text-muted-foreground">BHK:</span>

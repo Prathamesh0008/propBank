@@ -31,6 +31,12 @@ test('listing presents only matched Mixed-Use configuration prices with both con
  const p=fixture();p.matchingConfigurationIds=['home'];const html=listing([p]).html();
  assert.match(html,/<h1>New Projects<\/h1>/);assert.match(html,/50,00,000/);assert.match(html,/60,00,000/);assert.doesNotMatch(html,/30,00,000/);assert.match(html,/View Details/);assert.match(html,/\/projects\/project-one#project-enquiry/);assert.match(html,/REG-ONE/);assert.doesNotMatch(html,/Recorded exemption|unreviewed-brochure|private-evidence/);
 });
+test('listing and details show each matching unit carpet range, equal values and legacy single areas',()=>{
+ const p=fixture();p.configurations[0].startingCarpetArea=650.25;p.configurations[0].endingCarpetArea=850.75;p.matchingConfigurationIds=['home'];
+ const card=listing([p]).html();assert.match(card,/650\.25 – 850\.75 sq\. ft\./);assert.doesNotMatch(card,/300 sq\. ft\./);
+ const details=renderToStaticMarkup(React.createElement(ui('ProjectShowcase').default,{project:p}));assert.match(details,/650\.25 – 850\.75 sq\. ft\./);assert.match(details,/300 sq\. ft\./);
+ p.configurations[0].endingCarpetArea=650.25;const equal=renderToStaticMarkup(React.createElement(ui('ProjectShowcase').default,{project:p}));assert.match(equal,/650\.25 sq\. ft\./);assert.doesNotMatch(equal,/650\.25 – 650\.25/);
+});
 test('essential search controls stay visible and advanced filters remain disclosed',()=>{
  const html=listing().html();assert.match(html,/data-demo-autofill="off"/);assert.match(html,/Project or location/);assert.match(html,/<label>Starting Price<select/);assert.match(html,/<label>Ending Price<select/);assert.match(html,/<details[^>]*><summary>[\s\S]*?More filters<\/summary>/);assert.match(html,/Minimum carpet area/);assert.match(html,/Sort by/);assert.match(html,/No projects available right now/);
 });

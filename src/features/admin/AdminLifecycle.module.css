@@ -1,3 +1,173 @@
-.section{display:grid;gap:16px;min-width:0}.section h2{font-size:1.2rem;font-weight:600}.section p{font-size:.82rem;color:var(--ap-muted,#565c56);margin:4px 0}.filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.filters input{max-width:300px}.filters select{height:40px;padding:0 10px;border:1px solid #d9d5ca;border-radius:4px;background:#fffefa}.scroll{overflow:auto;min-width:0;max-width:100%}.scroll table{width:100%;font-size:.82rem;border-collapse:collapse}.scroll th,.scroll td{padding:10px;text-align:left;border-bottom:1px solid #d9d5ca;vertical-align:middle;overflow-wrap:normal}.tenant{padding:5px 0;border-bottom:1px solid #e7e3d9}.tenant:last-child{border-bottom:0}.notices{list-style:none;padding:0;display:grid;gap:0}.notices li{padding:16px 12px;border-bottom:1px solid #d9d5ca}.unread{border-left:3px solid #24543e;background:#f2f5ee}.section dl>div{display:flex;justify-content:space-between;gap:16px}.section dt{font-weight:600}@media(max-width:650px){.scroll table,.scroll tbody,.scroll tr,.scroll td{display:block}.scroll thead{display:none}.scroll tr{padding:10px 0;border-bottom:1px solid #d9d5ca}.scroll td{padding:8px 0;border:0}.filters input{width:100%;max-width:none}}
-/* Shared flat records and activity presentation for the admin workspace. */
-.section{color:var(--pb-ink);font-family:var(--pb-ui)}.section small{display:block;font-size:12px;color:var(--pb-slate);margin-top:3px}.scroll{overscroll-behavior-x:contain}.scroll table{min-width:820px}.section .scroll th{background:#fafaf7;font-size:13px;font-weight:600}.section .scroll td{font-size:14px;line-height:1.45}.scroll td:first-child>strong{font-size:15px;font-weight:600}.scroll td:first-child{min-width:160px}.status{display:inline-block;background:#f1f1eb;padding:4px 7px;font-size:12px;color:var(--pb-forest)}.unread{background:#f5f7f1;border-left-color:var(--pb-forest)}.notices li{padding:18px 14px}.notices strong{font-size:13px;font-weight:600}.filters button{font-size:13px;border-radius:3px}.filters select{background:white;border-color:var(--pb-limestone)}.scroll:focus-visible{outline:2px solid var(--pb-forest);outline-offset:3px}@media(max-width:650px){.scroll table{display:table}.scroll tbody{display:table-row-group}.scroll tr{display:table-row}.section .scroll td{display:table-cell;padding:10px}.scroll thead{display:table-header-group}.scroll{overflow-x:auto}}
+/* PropBank Admin — Shared Lifecycle & Rented Properties Records */
+.section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: #0f172a;
+  font-family: var(--pb-ui, var(--font-manrope), system-ui, sans-serif);
+}
+
+.section h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+}
+
+.section p {
+  font-size: 13px;
+  color: #667085;
+  margin: 4px 0;
+}
+
+.section small {
+  display: block;
+  font-size: 12px;
+  color: #667085;
+  margin-top: 2px;
+}
+
+.filters {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.filters input {
+  max-width: 300px;
+}
+
+.filters select {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid #d2d7e0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+}
+
+.filters button {
+  font-size: 13px;
+  border-radius: 6px;
+}
+
+.scroll {
+  overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  border-top: 1px solid #e5e8ee;
+}
+
+.scroll table {
+  width: 100%;
+  min-width: 820px;
+  font-size: 13.5px;
+  border-collapse: collapse;
+}
+
+.section .scroll th {
+  background: #f9fafb;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #667085;
+}
+
+.scroll th,
+.scroll td {
+  padding: 12px 14px;
+  text-align: left;
+  border-bottom: 1px solid #e5e8ee;
+  vertical-align: middle;
+  overflow-wrap: normal;
+}
+
+.section .scroll td {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #344054;
+}
+
+.scroll td:first-child > strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.scroll td:first-child {
+  min-width: 170px;
+}
+
+.tenant {
+  padding: 5px 0;
+  border-bottom: 1px solid #edf0f4;
+}
+
+.tenant:last-child {
+  border-bottom: 0;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  background: #f2f4f7;
+  border: 1px solid #e2e6ed;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0c5a40;
+  text-transform: capitalize;
+}
+
+.notices {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+
+.notices li {
+  padding: 16px 14px;
+  border-bottom: 1px solid #e5e8ee;
+}
+
+.notices strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.unread {
+  border-left: 3px solid #9a6f30;
+  background: #fcfaf6;
+}
+
+.section dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.section dt {
+  font-weight: 600;
+}
+
+.scroll:focus-visible {
+  outline: 2px solid #9a6f30;
+  outline-offset: 2px;
+}
+
+@media (max-width: 650px) {
+  .filters input {
+    width: 100%;
+    max-width: none;
+  }
+  .scroll {
+    overflow-x: auto;
+  }
+}

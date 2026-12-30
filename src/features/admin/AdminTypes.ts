@@ -46,6 +46,7 @@ export interface AdminNotification {
   propertyType?: string;
   bhk?: string;
   structure?: string;
+  location?: string;
   requestVisit?: boolean;
   visitDate?: string;
   visitTime?: string;

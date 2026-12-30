@@ -49,6 +49,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
     propertyType: "", // residential, commercial, industrial
     bhk: "",
     structure: "",
+    location: "",
     name: "",
     email: "",
     mobile: "",
@@ -99,6 +100,8 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
     const nextErrors:Record<string,string>={};
     if(!formData.listingType)nextErrors.listingType='Choose whether you want to buy, rent or sell.';
     if(!formData.propertyType)nextErrors.propertyType='Choose a property type.';
+    if(!formData.location.trim())nextErrors.location='Enter a city or preferred locality.';
+    else if(formData.location.trim().length>160)nextErrors.location='Location must be 160 characters or fewer.';
     if(!formData.name.trim())nextErrors.name='Enter your name.';
     else if(formData.name.trim().length>100)nextErrors.name='Name must be 100 characters or fewer.';
     if(!EMAIL_PATTERN.test(formData.email.trim()))nextErrors.email='Enter a valid email address.';
@@ -139,6 +142,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
         propertyType: formData.propertyType,
         ...(bhkValue ? { bhk: bhkValue } : {}),
         ...(structureValue ? { structure: structureValue } : {}),
+        location: formData.location.trim(),
         requestVisit: callbackRequested,
         visitDate: formData.visitDate || "",
         visitTime: formData.visitTime || "",
@@ -180,6 +184,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
           propertyType: "",
           bhk: "",
           structure: "",
+          location: "",
           name: "",
           email: "",
           mobile: "",
@@ -322,6 +327,15 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
               />
             </div>
           )}
+
+          <div className="space-y-2" data-inquiry-field="location">
+            <Label htmlFor="inquiry-location" className="text-sm font-medium">Location<span className="text-destructive" aria-hidden="true"> *</span></Label>
+            <Input id="inquiry-location" name="location" type="text" required maxLength={160}
+              placeholder="Enter city or preferred locality" value={formData.location}
+              onChange={(e) => handleInputChange("location", e.target.value)}
+              className="h-9" aria-invalid={!!errors.location} aria-describedby={errors.location?'inquiry-location-error':undefined}/>
+            {errors.location&&<p id="inquiry-location-error" role="alert" className="text-sm text-destructive">{errors.location}</p>}
+          </div>
 
           {/* Name */}
           <div className="space-y-2" data-inquiry-field="name">

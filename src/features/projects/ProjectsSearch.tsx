@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {Search, SlidersHorizontal, X} from 'lucide-react';
-import {PROJECT_UNIT_TYPES} from '@/lib/new-project-domain';
+import {PROJECT_UNIT_TYPES,projectCarpetAreaText} from '@/lib/new-project-domain';
 import {emptyProjectSearch,readProjectSearch,projectSearchParams,projectCursorHistory,previousProjectPage,type ProjectSearchFields} from '@/lib/project-search-state';
 import {projectLabel,projectDate,priceRange,type ProjectPresentationData} from './ProjectPresentation';
 import {purchasePricePresets,pricePresetLabel} from '@/lib/property-search-price';
@@ -55,7 +55,7 @@ export default function ProjectsSearch(){
     return <article key={item.id} className={styles.projectCard}>
      <Link href={href} className={styles.cardImageLink} tabIndex={-1} aria-hidden="true"><ProjectImage key={cover?.url||'empty'} src={cover?.url} alt="" className={styles.cardPhoto}/></Link>
      <div className={styles.cardBody}><div className={styles.cardIdentity}><p className={styles.cardDeveloper}>By {item.developerName}</p><h3>{item.name}</h3><p className={styles.projectLocation}>{[item.location.locality,item.location.city].filter(Boolean).join(', ')}</p></div>
-      <div className={styles.cardPrice}><strong>{priceRange(units)}</strong><p>{[...new Set(units.map(c=>c.unitType))].join(' / ')}</p></div>
+      <div className={styles.cardPrice}><strong>{priceRange(units)}</strong><p>{units.map(c=>`${c.unitType}: ${projectCarpetAreaText(c)}`).join(' / ')}</p></div>
       <div className={styles.cardFacts}><span className={styles.constructionStatus}>{projectLabel(item.constructionStatus)}</span>{possessions.slice(0,2).map(p=><span key={p.id}>{phases.length>1?p.name+' / ':''}Possession {projectDate(p.possessionDate)}</span>)}{possessions.length>2&&<span>More phase-wise dates in details</span>}</div>
       {registrations.length>0&&<p className={styles.registrationReference}>RERA: {registrations.slice(0,2).map(p=>(phases.length>1?p.name+': ':'')+p.registrationNumber).join(' / ')}{registrations.length>2?' / More registrations in details':''}</p>}
       <div className={styles.cardActions}><Link className={styles.primary} href={href} aria-label={`View details for ${item.name}`}>View Details</Link><Link className={styles.secondary} href={href+'#project-enquiry'}>Contact PropBank</Link></div>

@@ -170,3 +170,29 @@
 @media(max-width:1100px){.listingPage .quickFilters,.listingPage .quickFilters[data-detail=true]{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:750px){.listingPage .quickFilters,.listingPage .quickFilters[data-detail=true]{grid-template-columns:repeat(2,minmax(0,1fr))}.listingPage .quickFilters>label:first-child{grid-column:1/-1}.listingPage .quickFilters>.primary{margin-top:0}}
 @media(max-width:550px){.listingPage .searchPanel{padding:16px}.listingPage .quickFilters,.listingPage .quickFilters[data-detail=true]{grid-template-columns:minmax(0,1fr)}.listingPage .quickFilters>.primary{margin-top:0;width:100%}.listingPage .filterToolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.listingPage .filterToolbar .moreFilters{flex:1 1 auto;min-width:0}.listingPage .filterToolbar .clearSearch{position:static;margin-left:auto;padding-inline:4px}}
+
+/* Floor plans, architectural plans, approvals & zoomable lightbox. */
+.planFilterRow{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.main .planFilterRow>button{min-height:38px;padding:6px 14px;border-radius:999px;border:1px solid #d7dce4;background:#fff;color:#0b1d39;font-size:13px;font-weight:500}
+.main .planFilterRow>button[aria-pressed=true]{background:#0b1d39;border-color:#0b1d39;color:#fff}
+.planFigure{display:grid;gap:8px}
+.planFigure figcaption{display:grid;gap:3px;padding-top:2px}
+.planFigure figcaption strong{font-size:15px;color:#0b1d39}
+.planFigure figcaption span{font-size:13px;color:#627084}
+.planArea{color:#8a6223!important;font-weight:600}
+.planDesc{font-size:13px!important;color:#526176;margin:2px 0 0!important}
+.main .planThumbBtn{display:block;width:100%;padding:0;border:0;background:transparent;border-radius:9px;cursor:zoom-in;overflow:hidden}
+.pdfCard{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;height:300px;border:1px solid #e5ddcf;border-radius:9px;background:#faf7f1;color:#0b1d39;text-decoration:none;font-weight:600;font-size:14px}
+.pdfCard:hover{background:#f3ebdc;border-color:#b89a60}
+.docGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.docCard{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;border:1px solid #e5ddcf;border-radius:10px;background:#fffdfa}
+.docCard h3{margin:4px 0;font-size:16px;font-weight:600;color:#0b1d39}
+.docCard p{margin:3px 0 0;font-size:13px;color:#627084}
+.lightbox{position:fixed;inset:0;z-index:100;background:#0b1d39eb;display:flex;flex-direction:column}
+.lightboxHeader{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:#0b1d39;color:#fff;border-bottom:1px solid #ffffff24}
+.lightboxControls{display:flex;align-items:center;gap:8px}
+.main .lightboxControls>button{min-height:38px;min-width:38px;padding:6px;border-color:#ffffff40;background:#ffffff14;color:#fff}
+.lightboxControls span{font-size:13px;min-width:44px;text-align:center}
+.lightboxBody{flex:1;overflow:auto;display:grid;place-items:center;padding:24px}
+.lightboxBody img{max-width:100%;max-height:85vh;object-fit:contain;transform-origin:center;transition:transform .15s ease;background:#fff;border-radius:6px}
+@media(max-width:750px){.docGrid{grid-template-columns:1fr}.docCard{flex-direction:column;align-items:flex-start}.pdfCard{height:220px}}
