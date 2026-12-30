@@ -26,7 +26,8 @@ export function resolvePropertyAddress(input:unknown, previous?:Record<string,un
   // Parse before merging so malformed values cannot disappear through permissive readers.
   const patch=propertyAddressSchema.innerType().partial().safeParse(input);
   if(!patch.success)throw new Error(`Address: ${patch.error.issues.map(i=>`${i.path.join('.')}: ${i.message}`).join('; ')}`);
-  const value=previous?mergeAddress(readPropertyAddress(previous),patch.data):readAddress(patch.data);
+  const merged=previous?mergeAddress(readPropertyAddress(previous),patch.data):readAddress(patch.data);
+  const value=merged.structured.streetLocality&&!merged.structured.country?{...merged,structured:{...merged.structured,country:'India'}}:merged;
   const result=propertyAddressSchema.safeParse(value);
   if(!result.success)throw new Error(`Address: ${result.error.issues.map(i=>`${i.path.join('.')}: ${i.message}`).join('; ')}`);
   const canonical=readAddress(result.data),a=canonical.structured,display=propertyAddressDisplay(canonical);
@@ -54,5 +55,5 @@ export function formatPropertyAddress(property:PropertyAddressSource):string {
 export function propertyAddressRows(property:PropertyAddressSource):Array<{label:string;value:string}> {
   const a=displayAddressValue(property).structured;
   const fields=[['unitNumber','Flat / Unit Number'],['buildingName','Building / Society Name'],['streetLocality','Street / Locality'],['city','City'],['district','District'],['state','State'],['postalCode','PIN / Postal Code'],['country','Country']] as const;
-  return fields.flatMap(([key,label])=>a[key]?.trim()&&!/^(undefined|null)$/i.test(a[key]!.trim())?[{label,value:a[key]!.trim()}]:[]);
+  return fields.flatMap(([key,label])=>{const v=a[key]?.trim();if(!v||/^(undefined|null)$/i.test(v))return [];if(key==='country'&&/^(in|ind|india)$/i.test(v))return [];return [{label,value:v}];});
 }

@@ -347,7 +347,7 @@ const AdminPropertyDetailsDialog: React.FC<AdminPropertyDetailsDialogProps> = ({
                                     <DataRow label="Notice Period" value={property.noticePeriod} icon={Clock} className="bg-orange-50/50 border-orange-100" />
                                     <DataRow label="Lock-in Period" value={property.lockInPeriod} className="bg-orange-50/50 border-orange-100" />
                                     <DataRow label="Rent Due Date" value={property.paymentDueDate} className="bg-orange-50/50 border-orange-100" />
-                                    <DataRow label="Escalation" value={hasValue(property.escalationPercentage) ? `${property.escalationPercentage}%` : property.escalationAmount} className="bg-orange-50/50 border-orange-100" />
+                                    <DataRow label="Rent Escalation Fixed Amount (₹)" value={hasValue(property.escalationAmount) ? money(property.escalationAmount) : undefined} className="bg-orange-50/50 border-orange-100" />
                                     {property.maintenanceToBePaidBy && (
                                         <DataRow label="Maintenance Paid By" value={property.maintenanceToBePaidBy} className="bg-orange-50/50 border-orange-100 capitalize" />
                                     )}

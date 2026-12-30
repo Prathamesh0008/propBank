@@ -27,9 +27,9 @@ const renewalGroups=[
   {title:'Rent & Deposit',keys:['monthlyRent','securityDeposit']},
   {title:'Agreement Dates & Duration',keys:['agreementPeriod','agreementStartDate','agreementEndDate']},
   {title:'Payment & Maintenance',keys:['paymentDueDate']},
-  {title:'Additional Terms',keys:['noticePeriod','lockInPeriod','escalationPercentage','escalationAmount','unitCondition']},
+  {title:'Additional Terms',keys:['noticePeriod','lockInPeriod','escalationAmount','unitCondition']},
 ];
-const renewalLabels:Record<string,string>={monthlyRent:'Monthly rent',agreementPeriod:'Agreement duration',escalationPercentage:'Rent increase (%)',escalationAmount:'Fixed rent increase'};
+const renewalLabels:Record<string,string>={monthlyRent:'Monthly rent',agreementPeriod:'Agreement duration',escalationAmount:'Rent Escalation Fixed Amount (₹)'};
 const currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
 const displayTerm=(key:string,value:unknown)=>{
   if(value===undefined||value===null||value==='')return 'Not provided';
@@ -162,7 +162,7 @@ export default function AgreementWorkflow({renew}:{renew:boolean}) {
             </fieldset>)}
             </details>
           </>:<div className="grid gap-4 sm:grid-cols-3"><div><Label htmlFor="notice-period">Notice period</Label><Input id="notice-period" value={notice} onChange={e=>setNotice(e.target.value)}/></div><div><Label htmlFor="notice-start">Notice start</Label><Input id="notice-start" type="date" value={start} onChange={e=>setStart(e.target.value)} required/></div><div><Label htmlFor="termination-date">Termination date</Label><Input id="termination-date" type="date" min={start} value={end} onChange={e=>setEnd(e.target.value)} required/></div></div>}
-          {renew&&<fieldset disabled={!!proposalPending}><legend>Renewal rent schedule</legend><RentScheduleEditor value={renewalRows} onChange={proposalPending?()=>{}:rows=>{setRenewalRows(rows);if(rows[0])setTerms(current=>current.monthlyRent===rows[0].amount?current:{...current,monthlyRent:rows[0].amount});}} start={terms.agreementStartDate||''} end={terms.agreementEndDate||''} rent={terms.monthlyRent||''} percentage={terms.escalationPercentage} fixed={terms.escalationAmount}/></fieldset>}
+          {renew&&<fieldset disabled={!!proposalPending}><legend>Renewal rent schedule</legend><RentScheduleEditor value={renewalRows} onChange={proposalPending?()=>{}:rows=>{setRenewalRows(rows);if(rows[0])setTerms(current=>current.monthlyRent===rows[0].amount?current:{...current,monthlyRent:rows[0].amount});}} start={terms.agreementStartDate||''} end={terms.agreementEndDate||''} rent={terms.monthlyRent||''} percentage="" fixed={terms.escalationAmount}/></fieldset>}
           {renew&&owner&&!proposalPending&&<section className="space-y-3"><label><input type="checkbox" checked={renewInventory} onChange={e=>{setRenewInventory(e.target.checked);const t=property.tenants?.find(t=>t.isActive&&t.id);setInventoryTenant(t?.id||'');setRenewInventoryVersion(t?.agreementInventory?.version||0);setInventory((t?.agreementInventory?.items??propertyInventory(property.furnishedChecklist)).map(item=>({...item})));}}/> Prepare a new inventory snapshot for this renewal</label>{renewInventory&&<><select aria-label="Renewal inventory tenancy" value={inventoryTenant} onChange={e=>{setInventoryTenant(e.target.value);const t=property.tenants?.find(t=>t.id===e.target.value);setRenewInventoryVersion(t?.agreementInventory?.version||0);setInventory((t?.agreementInventory?.items??propertyInventory(property.furnishedChecklist)).map(item=>({...item})));}}>{property.tenants?.filter(t=>t.isActive&&t.id).map(t=><option key={t.id} value={t.id}>{t.firstName||'Tenant'}</option>)}</select><InventoryEditor items={inventory} onChange={setInventory}/><p>Previous inventory remains unchanged. The new version requires tenant confirmation after renewal approval.</p></>}</section>}
           {renew&&pending?.inventoryProposal&&<InventorySnapshot snapshot={pending.inventoryProposal.snapshot}/>}
           <div className="flex flex-wrap gap-3">

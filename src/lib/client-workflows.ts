@@ -18,7 +18,7 @@ export interface WorkflowProperty {
   tenants?:Array<{id?:string;firstName?:string;agreementInventory?:AgreementInventory;userUID?:string;isActive:boolean;leaseStartDate?:string;leaseEndDate?:string;monthlyRent?:string}>;
   [key:string]:unknown;
 }
-export const renewalFields=[['monthlyRent','Monthly finalized rent'],['securityDeposit','Security deposit'],['paymentDueDate','Payment due day (1–31)'],['agreementPeriod','Agreement period'],['agreementStartDate','Agreement start date'],['agreementEndDate','Agreement end date'],['noticePeriod','Notice period'],['lockInPeriod','Lock-in period'],['escalationPercentage','Rent escalation percentage'],['escalationAmount','Rent escalation fixed amount'],['unitCondition','Furnishing condition']] as const;
+export const renewalFields=[['monthlyRent','Monthly finalized rent'],['securityDeposit','Security deposit'],['paymentDueDate','Payment due day (1–31)'],['agreementPeriod','Agreement period'],['agreementStartDate','Agreement start date'],['agreementEndDate','Agreement end date'],['noticePeriod','Notice period'],['lockInPeriod','Lock-in period'],['escalationAmount','Rent Escalation Fixed Amount (₹)'],['unitCondition','Furnishing condition']] as const;
 export function renewalPrefill(property:WorkflowProperty):Record<string,string> {
   const tenant=property.tenants?.find(t=>t.isActive);
   const result=Object.fromEntries(renewalFields.map(([key])=>[key,String(property[key]??'')]));

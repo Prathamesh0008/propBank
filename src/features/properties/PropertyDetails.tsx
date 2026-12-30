@@ -529,8 +529,7 @@ const PropertyDetails = () => {
     { label: 'Notice Period', value: property.noticePeriod },
     { label: 'Lock-in Period', value: property.lockInPeriod },
     { label: 'Payment Due Date', value: hasDisplayValue(property.paymentDueDate) ? `${property.paymentDueDate} of each month` : null },
-    { label: 'Annual Escalation', value: hasDisplayValue(property.escalationPercentage) ? `${property.escalationPercentage}%` : null },
-    { label: 'Escalation Amount', value: property.escalationAmount, isCurrency: true },
+    { label: 'Rent Escalation Fixed Amount (₹)', value: property.escalationAmount, isCurrency: true },
   ].filter(item=>hasDisplayValue(item.value));
   const hasPropertyAgreement=agreementDetails.length>0||!!(property.rentSchedule?.length);
   const propertyTypeSummary=[
@@ -887,7 +886,7 @@ const PropertyDetails = () => {
                               { label: 'Phone', value: tenant.phone },
                               { label: 'Monthly Rent', value: tenant.monthlyRent, isCurrency: true },
                               { label: 'Employer', value: tenant.employer },
-                              { label: 'Annual Escalation', value: tenant.escalationPercentage },
+                              { label: 'Rent Escalation Fixed Amount (₹)', value: tenant.escalationAmount, isCurrency: true },
                               { label: 'Emergency Contact', value: tenant.emergencyContact },
                             ].map((item, idx) => (
                               <DetailItem key={idx} {...item} />
