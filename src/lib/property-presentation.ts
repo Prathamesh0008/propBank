@@ -32,6 +32,26 @@ export function propertyPriceText(property: PropertyRecord) {
   if (price.amount === null) return price.label === 'Multiple tenancy rents' ? price.label : 'Price not recorded';
   return `₹${price.amount.toLocaleString('en-IN')}${price.monthly ? '/month' : ''} · ${price.label}`;
 }
+/** Tenant workspace pricing uses only that tenant's authorized contract projection. */
+export function tenantPropertyPricing(property: PropertyRecord) {
+  const contractual=positive(property.tenantContractualRent);
+  if(contractual!==null)return {amount:contractual,label:'Current contractual monthly rent'};
+  const expected=positive(property.expectedRent)??positive(property.expected_rent);
+  return expected===null?null:{amount:expected,label:'Expected monthly rent'};
+}
+/** Authorized Owner and Tenant workspace cards share the same agreement label. */
+export function memberPropertyRent(property: PropertyRecord,day=localRentDate(property)) {
+  const terms=property.cardRentTerms;
+  const contractual=positive(terms?.amount);
+  if(contractual!==null){
+    const start=typeof terms.agreementStartDate==='string'?terms.agreementStartDate:'';
+    const end=typeof terms.agreementEndDate==='string'?terms.agreementEndDate:'';
+    const label=start&&end&&start<=day&&day<=end?'Current contractual monthly rent':start&&start>day?'Agreed monthly rent':'Recorded contractual monthly rent';
+    return {amount:contractual,label};
+  }
+  const expected=positive(property.expectedRent)??positive(property.expected_rent);
+  return expected===null?null:{amount:expected,label:'Expected monthly rent'};
+}
 export function propertyOccupancy(property: PropertyRecord) {
   return confirmedAdminTenants(property).length ? 'Confirmed tenancy' : 'Occupancy unknown';
 }

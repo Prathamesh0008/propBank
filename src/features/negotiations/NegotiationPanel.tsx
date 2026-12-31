@@ -13,15 +13,15 @@ import AmountInWords from '@/components/AmountInWords';
 import { Card, CardContent, CardHeader, CardTitle } from '@/ui/card';
 import { useToast } from '@/hooks/use-toast';
 
-interface Props { propertyId?:string; canOffer?:boolean; admin?:boolean }
+interface Props { propertyId?:string; canOffer?:boolean; admin?:boolean; publicOfferOnly?:boolean }
 const money=(value:number|null)=>value===null?'—':`₹${value.toLocaleString('en-IN')}`;
-export default function NegotiationPanel({propertyId,canOffer=false,admin=false}:Props) {
+export default function NegotiationPanel({propertyId,canOffer=false,admin=false,publicOfferOnly=false}:Props) {
   const {user}=useAuth();const {toast}=useToast();const client=useQueryClient();
   const [offer,setOffer]=useState('');const [busy,setBusy]=useState(false);
   const [amounts,setAmounts]=useState<Record<string,string>>({});
   const [brokers,setBrokers]=useState<Record<string,string>>({});
   const {data,isLoading,error}=useQuery<{negotiations:Negotiation[];limited:boolean}>({
-    queryKey:['negotiations',user?.uid,propertyId],enabled:!!user,
+    queryKey:['negotiations',user?.uid,propertyId],enabled:!!user&&!publicOfferOnly,
     queryFn:async()=>{
       const response=await apiFetch(`/api/negotiations${propertyId?`?propertyId=${encodeURIComponent(propertyId)}`:''}`);
       const body=await response.json();if(!response.ok)throw new Error(body.message||'Failed to load negotiations');return body;
@@ -42,9 +42,17 @@ export default function NegotiationPanel({propertyId,canOffer=false,admin=false}
     finally{setBusy(false);}
   }
   if(!user)return null;
-  const emailTargetNotice=useEmailTarget('offer','offer-',(data?.negotiations||[]).map(offer=>offer.id),!isLoading&&!error);
+  const emailTargetNotice=useEmailTarget('offer','offer-',(data?.negotiations||[]).map(offer=>offer.id),!publicOfferOnly&&!isLoading&&!error);
+  if(publicOfferOnly){
+    if(!canOffer||!propertyId)return null;
+    return <Card className="my-6"><CardHeader><CardTitle>Make an Offer</CardTitle></CardHeader><CardContent><form data-demo-autofill="off" onSubmit={event=>{event.preventDefault();void mutate();}} className="flex flex-wrap gap-2">
+      <div className="max-w-xs"><Input type="number" min="0.01" step="0.01" required aria-label="Your offer in rupees" placeholder="Your offer in rupees" value={offer} onChange={event=>setOffer(event.target.value)} /><AmountInWords amount={offer}/></div>
+      <Button disabled={busy} type="submit">Submit offer</Button>
+      <p className="w-full text-sm text-muted-foreground">The owner must approve the amount before it can be confirmed.</p>
+    </form></CardContent></Card>;
+  }
   return <Card className="my-6"><CardHeader><CardTitle>Offers and negotiations</CardTitle></CardHeader><CardContent className="space-y-5">{emailTargetNotice&&<p role="status">{emailTargetNotice}</p>}
-    {canOffer&&propertyId&&<form onSubmit={event=>{event.preventDefault();void mutate();}} className="flex flex-wrap gap-2">
+    {canOffer&&propertyId&&<form data-demo-autofill="off" onSubmit={event=>{event.preventDefault();void mutate();}} className="flex flex-wrap gap-2">
       <div className="max-w-xs"><Input type="number" min="0.01" step="0.01" required aria-label="Your offer in rupees" placeholder="Your offer in rupees" value={offer} onChange={event=>setOffer(event.target.value)} /><AmountInWords amount={offer}/></div>
       <Button disabled={busy} type="submit">Submit offer</Button>
       <p className="w-full text-sm text-muted-foreground">The owner must approve the amount before it can be confirmed.</p>

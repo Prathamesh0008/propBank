@@ -472,6 +472,9 @@ const PropertyDetails = () => {
   const isTenant = !!user && property?.userRole === "tenant";
 
   const isOwner = user && property && user.uid === property.ownerUID;
+  const isAdmin = currentUserRole === "admin";
+  const canViewPropertyActivity = Boolean(isOwner || isTenant || isAdmin);
+  const canSubmitPublicOffer = Boolean(user && !canViewPropertyActivity && property && property.rentalStatus !== "rented" && !property.isSold);
 
   if (loading) {
     return (
@@ -517,7 +520,6 @@ const PropertyDetails = () => {
     { label: 'Unit Condition', value: property.unitCondition, capitalize: true },
     { label: 'Furnishing Status', value: property.unitCondition, capitalize: true },
     { label: 'Maintenance To Be Paid By', value: property.maintenanceToBePaidBy, capitalize: true },
-    { label: 'Rental Status', value: property.rentalStatus, capitalize: true },
     { label: 'Project Condition', value: property.projectCondition },
     { label: 'Possession Date', value: property.possessionDate && !(property.listingType === 'rent' && property.rentalStatus === 'rented') ? formatDisplayDate(property.possessionDate) : null },
   ].filter(item=>hasDisplayValue(item.value));
@@ -629,6 +631,11 @@ const PropertyDetails = () => {
                   <Home className="h-5 w-5 text-muted-foreground" />
                   <span className="capitalize">{propertyTypeSummary}</span>
                 </div>}
+
+                {/* Rental Status */}
+                {hasDisplayValue(property.rentalStatus) && (
+                  <DetailItem label="Rental Status" value={property.rentalStatus} capitalize />
+                )}
 
                 {/* Unit Condition */}
                 {
@@ -939,7 +946,7 @@ const PropertyDetails = () => {
                 </section>
               )
             }</div></section>}
-<section className={styles.consolidatedSection} aria-labelledby="property-activity-heading"><header className={styles.sectionHeading}><h2 id="property-activity-heading">Property Activity</h2></header><div className={styles.activityBody}><section id="service-history" className={`${styles.detailGroup} scroll-mt-24`}>
+{canViewPropertyActivity && <section className={styles.consolidatedSection} aria-labelledby="property-activity-heading"><header className={styles.sectionHeading}><h2 id="property-activity-heading">Property Activity</h2></header><div className={styles.activityBody}><section id="service-history" className={`${styles.detailGroup} scroll-mt-24`}>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <ClipboardList className="h-5 w-5" />
@@ -1126,7 +1133,8 @@ const PropertyDetails = () => {
               </CardContent>
             </section>
 {(isOwner || isTenant || currentUserRole === "admin") && <><ReviewHistory propertyId={property.id}/><ServiceRequestHistory propertyId={property.id}/><InspectionReportList propertyId={property.id} /></>}
-{user && <NegotiationPanel propertyId={property.id} canOffer={!isOwner && !isTenant && property.rentalStatus !== "rented" && !property.isSold}/>}</div></section>
+{user && <NegotiationPanel propertyId={property.id} canOffer={!isOwner && !isTenant && property.rentalStatus !== "rented" && !property.isSold}/>}</div></section>}
+{canSubmitPublicOffer && <NegotiationPanel propertyId={property.id} canOffer publicOfferOnly />}
 </div >
 
           <aside className={styles.sidebar} aria-label="Pricing and property contacts">

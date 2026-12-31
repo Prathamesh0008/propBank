@@ -30,5 +30,16 @@
 
 .embedded{min-width:0;scroll-margin-top:100px}
 .embedded .formHeading h2{font-family:var(--pb-editorial);font-size:28px;font-weight:500;line-height:1.1;margin:5px 0 0}
+.embedded.form form[data-compact-inquiry] > *{order:8}
+.embedded.form form[data-compact-inquiry] > div:has([data-field="listingType"]){order:1}
+.embedded.form form[data-compact-inquiry] > div:has([data-field="propertyType"]){order:2}
+.embedded.form form[data-compact-inquiry] > [data-inquiry-field="bhk"],.embedded.form form[data-compact-inquiry] > [data-inquiry-field="structure"]{order:3;grid-column:1 / -1}
+.embedded.form form[data-compact-inquiry] > [data-inquiry-field="name"]{order:4;grid-column:auto}
+.embedded.form form[data-compact-inquiry] > [data-inquiry-field="email"]{order:5;grid-column:auto}
+.embedded.form form[data-compact-inquiry] > [data-inquiry-field="location"]{order:6;grid-column:auto}
+.embedded.form form[data-compact-inquiry] > [data-inquiry-field="mobile"]{order:7;grid-column:auto}
+.embedded.form form[data-compact-inquiry] > [data-inquiry-field="callback"] > div{gap:14px 16px}
+.embedded.form form[data-compact-inquiry] > button[type="submit"]{order:9;grid-column:1 / -1}
 .embedded.form input{padding-inline:10px;font-size:13px}
-@media(max-width:767px){.embedded.form{padding:20px 16px}.embedded.form form[data-compact-inquiry]>[data-inquiry-field]{grid-column:1 / -1}.embedded.form input,.embedded.form button[role="combobox"]{width:100%;font-size:16px}.embedded.form button[type="submit"]{width:100%}}
+@media(max-width:640px){.embedded.form form[data-compact-inquiry]{grid-template-columns:minmax(0,1fr)}.embedded.form form[data-compact-inquiry] > [data-inquiry-field]{grid-column:1 / -1}.embedded.form form[data-compact-inquiry] > [data-inquiry-field="callback"] > div{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:767px){.embedded.form{padding:20px 16px}.embedded.form input,.embedded.form button[role="combobox"]{width:100%;font-size:16px}.embedded.form button[type="submit"]{width:100%}}

@@ -5,8 +5,8 @@ import {publicPropertyLocation,publicPropertyTitle} from '@/lib/public-property-
 import {assertPersonalAddressKeys} from '@/lib/personal-address';
 import {resolvePropertyAddress} from '@/lib/property-address';
 import {stagePropertyActivity} from './property-activity';
-import {sameRentSchedule,rentContract} from '@/lib/rent-resolution';
-import {acceptedOwnerConnection,documentPage,pageOptions,memberPropertyPage} from '../query-pages';
+import {sameRentSchedule,rentContract,rentDate,resolveRent,localRentDate} from '@/lib/rent-resolution';
+import {acceptedOwnerConnection,documentPage,documentsById,pageOptions,memberPropertyPage} from '../query-pages';
 import {stagePropertyParticipantEvents} from './property-effects';
 import {dispatchNotificationIntents} from './transactional-email';
 import {guardRentFields,reconcileRentTerms,rentProtectedFields} from './rent-terms';
@@ -105,11 +105,13 @@ export async function listProperties(request:Request) {
     requireSelfOrAdmin(user,ownerUID);
     const target={...user,uid:ownerUID,role:user.uid===ownerUID?user.role:'individual' as const,token:user.uid===ownerUID?user.token:{...user.token,email:'',email_verified:false}};
     const page=await memberPropertyPage(target,params.get('cursor')||'');
+    const tenantRows=page.properties.flatMap(p=>(Array.isArray(p.tenants)?p.tenants:[]).filter((t:RecordData)=>t.isActive===true&&s(t.id)).map((t:RecordData)=>s(t.id)));
+    const canonicalTenants=await documentsById(COLLECTIONS.tenants,tenantRows);
 const rows = await Promise.all(
   page.properties.map(async p => {
-    if(await acceptedOwnerConnection(p,ownerUID))return {...propertyResponse(p,'normal','owner'),ownerUID,ownerConnectionStatus:'connected'};
+    const connected=await acceptedOwnerConnection(p,ownerUID);
     const role =
-      p.ownerUID === ownerUID
+      connected || p.ownerUID === ownerUID
         ? 'owner'
         : user.role === 'agent' && p.submittedByUID === ownerUID
           ? 'agent'
@@ -119,7 +121,7 @@ const rows = await Promise.all(
       {
         ...propertyReadValues(p),
         ...model('Property', propertyReadValues(p)),
-        ...(p.ownerUID === ownerUID
+        ...(connected || p.ownerUID === ownerUID
           ? Object.fromEntries(
               ownerReviewFields
                 .filter(key => key in p)
@@ -132,9 +134,23 @@ const rows = await Promise.all(
       'normal',
       role
     );
+    if(connected)Object.assign(response,{ownerUID,ownerConnectionStatus:'connected'});
 
     if (role === 'tenant' && isPropertyTenant(target, p)) {
       Object.assign(response, await connectedOwnerDetails(p));
+    }
+    if(role==='owner'||role==='tenant'&&isPropertyTenant(target,p)){
+      const active=(Array.isArray(p.tenants)?p.tenants:[]).filter((t:RecordData)=>t.isActive===true&&(role==='owner'||t.userUID===ownerUID));
+      if(active.length===1){
+        const canonical=canonicalTenants.get(s(active[0].id));
+        const tenancy=canonical?.propertyId===p.id&&canonical.userUID===active[0].userUID&&canonical.isActive===true?canonical:canonical?null:active[0];
+        if(tenancy){
+          const terms=rentContract(p,tenancy),start=rentDate(terms.agreementStartDate),end=rentDate(terms.agreementEndDate),today=localRentDate(p);
+          const amount=resolveRent(p,start&&start>today?start:today,tenancy).amount;
+          response.cardRentTerms={amount,agreementStartDate:start||null,agreementEndDate:end||null};
+          if(role==='tenant')response.tenantContractualRent=resolveRent(p,today,tenancy).amount;
+        }
+      }
     }
 
     return response;

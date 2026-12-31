@@ -396,7 +396,7 @@ const GeneralInquiryForm = ({ onSuccess, hideHeader, disableDemoAutofill = false
 
           {/* Date & Time - Show only if request visit is checked */}
           {(alwaysShowCallback||formData.requestVisit) && (
-            <div className="space-y-2">
+            <div className="space-y-2" data-inquiry-field="callback">
               {alwaysShowCallback&&<p className="text-sm font-medium">Callback Date &amp; Time</p>}
             <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
               <div className="space-y-2">

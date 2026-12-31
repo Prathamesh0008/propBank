@@ -1123,9 +1123,9 @@ return true;
                     <FormField control={form.control} name="lockInPeriod" render={({field})=><FormItem><FormLabel>Lock-in Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field}/></FormControl><FormMessage/></FormItem>}/>
                     <NextAgreementFields idPrefix="owner-next-agreement" enabled={addNextAgreementManually} currentAgreementEndDate={form.watch('agreementEndDate')||''} value={nextAgreementDraft} onEnabledChange={setAddNextAgreementManually} onChange={setNextAgreementDraft}/>
                   </div>
-                )}<div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-4 border rounded-lg">
-                  <div className="lg:col-span-3">
-                    <h3 className="text-lg font-semibold mb-4">Unit Condition & Maintenance</h3>
+                )}<div className="grid grid-cols-1 md:grid-cols-2 items-start gap-6 p-4 border rounded-lg">
+                  <div className="md:col-span-2">
+                    <h3 className="text-lg font-semibold mb-2">Unit Condition & Maintenance</h3>
                   </div>
 
                   <FormField
@@ -1156,19 +1156,21 @@ return true;
                     control={form.control}
                     name="furnishedChecklist"
                     render={() => (
-                      <FormItem className="lg:col-span-2">
+                      <FormItem className="min-w-0">
                         <FormLabel>Furnished Items Checklist</FormLabel>
                         <Button
                           type="button"
                           variant="outline"
                           onClick={() => setShowFurnishedModal(true)}
-                          className="w-full"
+                          className="w-full h-10 justify-between gap-2 px-3 font-normal"
                         >
-                          <CheckSquare className="h-4 w-4 mr-2" />
-                          Manage Furnished Items Checklist
+                          <span className="flex min-w-0 items-center gap-2">
+                            <CheckSquare className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <span className="truncate">Manage Furnished Items Checklist</span>
+                          </span>
                           {furnishedChecklist.filter(item => item.checked).length > 0 && (
-                            <span className="ml-2 bg-primary text-primary-foreground px-2 py-1 rounded text-xs">
-                              {furnishedChecklist.filter(item => item.checked).length} items selected
+                            <span className="shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-xs font-medium text-primary-foreground tabular-nums">
+                              {furnishedChecklist.filter(item => item.checked).length} selected
                             </span>
                           )}
                         </Button>

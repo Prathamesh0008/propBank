@@ -1,5 +1,5 @@
 "use client";
-import {propertyPricing} from '@/lib/property-presentation';
+import {memberPropertyRent,propertyPricing} from '@/lib/property-presentation';
 import {hasEligibleAgreement} from "@/lib/agreement-eligibility";
 
 import {formatPropertyAddress} from "@/lib/property-address";
@@ -42,7 +42,7 @@ import { Label } from "@/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { API_BASE_URL } from "../../utils/config";
 
-const priceFormatter=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
+const rentFormatter=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2});
 
 function PaymentsMenuItem({onOpen}:{onOpen:()=>void}){return <DropdownMenuItem onClick={onOpen}><Wallet className="mr-2 h-4 w-4"/>Payment History</DropdownMenuItem>;}
 
@@ -129,6 +129,9 @@ ownerConnectionStatus?:'connected';
   propertyType: string;
   listingType: string; // 'rent' or 'sell'
   monthlyRent: string;
+  expectedRent?: string;
+  tenantContractualRent?: string|null;
+  cardRentTerms?: {amount:string|null;agreementStartDate:string|null;agreementEndDate:string|null};
   sellingPrice: string;
   squareFeet: number;
   images: string[];
@@ -307,7 +310,8 @@ const ManageProperty = () => {
     });
   }, [filteredTenantProperties]);
 
-  const formatPrice=(property:Property)=>{const price=propertyPricing(property);return price.amount===null?price.label+': Not recorded':priceFormatter.format(price.amount)+(price.monthly?' / month':'')+' - '+price.label;};
+  const formatCardRent=(property:Property)=>{const rent=memberPropertyRent(property);return rent?`${rent.label}: ${rentFormatter.format(rent.amount)}`:null;};
+  const formatOwnerPrice=(property:Property)=>{if(['rent','sell_rent'].includes(property.listingType))return formatCardRent(property);const price=propertyPricing(property);return price.amount===null?null:`${price.label}: ${rentFormatter.format(price.amount)}`;};
 
   const getListingTypeBadge = (listingType: string) => {
     if(listingType==='sell_rent')return <Badge variant="outline">For Sale / Rent</Badge>;
@@ -690,7 +694,7 @@ const ManageProperty = () => {
                                             </Badge>
                                           </div>
 
-                                          <p className={workspaceStyles.price}>{formatPrice(property)}</p>
+                                          {formatOwnerPrice(property)&&<p className={workspaceStyles.price}>{formatOwnerPrice(property)}</p>}
                                           {property.listingType==='pre_leased'&&<p className="text-sm text-muted-foreground">Lease tenure: {leaseTenureLabel(property.preLeased)}</p>}
                                           <ListingModeration key={`${property.id}:${property.moderationRevision||0}`} property={property}/>
                                           {/* Show active tenants on a separate line if property is rented out */}
@@ -997,7 +1001,7 @@ const ManageProperty = () => {
                                             </p>
                                           )}
 
-                                          <p className={workspaceStyles.price}>{formatPrice(property)}</p>
+                                          {formatCardRent(property)&&<p className={workspaceStyles.price}>{formatCardRent(property)}</p>}
                                         </div>
                                       </div>
                                       {/* Action Menu for Tenants - Limited options */}

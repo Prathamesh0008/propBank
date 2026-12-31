@@ -43,7 +43,9 @@ function relationshipReason(
   }
 
   if (!ownerAccepted(p)) {
-    return 'Owner acceptance needs review.';
+    return p.createdAs === 'tenant' && p.connectedOwnerUID
+      ? 'Owner connection record needs review.'
+      : 'Owner acceptance needs review.';
   }
 
   if (!accepted(p, t, links)) {

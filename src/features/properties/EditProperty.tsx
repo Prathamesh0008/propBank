@@ -811,8 +811,8 @@ const EditProperty = () => {
                       />
 <FormField control={form.control} name="noticePeriod" render={({field})=>(<fieldset disabled={contractLocked} className="contents">{<FormItem><FormLabel>Notice / Early Termination Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}</fieldset>)}/><FormField control={form.control} name="lockInPeriod" render={({field})=>(<fieldset disabled={contractLocked} className="contents">{<FormItem><FormLabel>Lock-in Period (months)</FormLabel><FormControl><Input type="number" min="0" max="120" {...field} value={field.value||''}/></FormControl><FormMessage/></FormItem>}</fieldset>)}/>
 </div><div className="grid gap-4 sm:grid-cols-2"><FormField control={form.control} name="escalationAmount" render={({field})=>(<fieldset disabled={contractLocked&&isTenancyProtectedField('escalationAmount')} className="contents">{<FormItem><FormLabel>Rent Escalation Fixed Amount (₹)</FormLabel><FormControl><Input type="number" min="0" step="0.01" {...field} value={field.value||""}/></FormControl><AmountInWords amount={field.value}/><FormMessage/></FormItem>}</fieldset>)}/></div><fieldset disabled={contractLocked} className="contents"><NextAgreementFields preserveInitialValue idPrefix="edit-next-agreement" enabled={!!form.watch('nextAgreementDraft')} currentAgreementEndDate={form.watch('agreementEndDate')||''} value={form.watch('nextAgreementDraft')||emptyNextAgreementDraft()} onEnabledChange={enabled=>form.setValue('nextAgreementDraft',enabled?emptyNextAgreementDraft():null,{shouldDirty:true})} onChange={value=>form.setValue('nextAgreementDraft',value,{shouldDirty:true})}/></fieldset></fieldset>}
-<div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6 border rounded-lg">
-                  <div className="lg:col-span-3">
+<div className="grid grid-cols-1 md:grid-cols-2 items-start gap-6 p-6 border rounded-lg">
+                  <div className="md:col-span-2">
                     <h3 className="text-lg font-semibold mb-2">Unit Condition & Maintenance</h3>
                   </div>
 
@@ -844,20 +844,22 @@ const EditProperty = () => {
                     control={form.control}
                     name="furnishedChecklist"
                     render={() => (
-                      <FormItem>
+                      <FormItem className="min-w-0">
                         <FormLabel>Furnished Items Checklist</FormLabel>
                         <Button
                           type="button"
                           variant="outline"
                           onClick={() => setShowFurnishedModal(true)}
-                          className="w-full"
+                          className="w-full h-10 justify-between gap-2 px-3 font-normal"
                           disabled={!isPropertyEditable()}
                         >
-                          <CheckSquare className="mr-2 h-4 w-4" />
-                          Manage Furnished Items Checklist
+                          <span className="flex min-w-0 items-center gap-2">
+                            <CheckSquare className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <span className="truncate">Manage Furnished Items Checklist</span>
+                          </span>
                           {furnishedChecklist.filter((item: any) => item.checked).length > 0 && (
-                            <span className="ml-2 bg-primary text-primary-foreground px-2 py-1 rounded text-xs">
-                              {furnishedChecklist.filter((item: any) => item.checked).length} items selected
+                            <span className="shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-xs font-medium text-primary-foreground tabular-nums">
+                              {furnishedChecklist.filter((item: any) => item.checked).length} selected
                             </span>
                           )}
                         </Button>
