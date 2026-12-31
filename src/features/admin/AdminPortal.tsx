@@ -493,6 +493,13 @@ const AdminPortal = () => {
     }
   };
 
+  useEffect(()=>{
+    if(!navigationOpen)return;
+    const onKeyDown=(event:KeyboardEvent)=>{if(event.key==='Escape')setNavigationOpen(false);};
+    window.addEventListener('keydown',onKeyDown);
+    return ()=>window.removeEventListener('keydown',onKeyDown);
+  },[navigationOpen]);
+
   return (
     <main className={styles.workspace}>
       <div className={styles.mobileBar}>
@@ -500,10 +507,10 @@ const AdminPortal = () => {
           <BrandLogo />
           <span className={styles.mobileBrandRole}>Administration</span>
         </Link>
-        <button type="button" className={styles.menuButton} aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={()=>setNavigationOpen(value=>!value)}>
-          {navigationOpen?<X size={16} aria-hidden="true"/>:<Menu size={16} aria-hidden="true"/>}
-          <span>{navigationOpen?'Close':'Menu'}</span>
-        </button>
+        {!navigationOpen&&<button type="button" className={styles.menuButton} aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={()=>setNavigationOpen(true)}>
+          <Menu size={16} aria-hidden="true"/>
+          <span>Menu</span>
+        </button>}
       </div>
       {navigationOpen&&<button type="button" className={styles.sidebarBackdrop} aria-label="Close navigation menu" onClick={()=>setNavigationOpen(false)}/>}
       <Tabs orientation="vertical" value={activeTab} onValueChange={selectTab} className={styles.panel}>
@@ -538,7 +545,7 @@ const AdminPortal = () => {
           ['Open service requests / issues',overview.data?.openRequests,'service-requests'],
           ['Unread admin notifications',unreadCount,'notifications'],
           ['Pending connections (property records)',propertiesData?allProperties.filter((p:Property)=>p.isActive!==false&&p.status!=='inactive').reduce((n:number,p:Property)=>n+(p.createdAs==='tenant'&&!p.ownerUID&&p.ownershipVerification==='pending'?1:0)+(p.tenants||[]).filter(t=>t.isActive===true&&t.linkConfirmationRequired===true&&!t.userUID).length,0):undefined,'notifications'],
-        ].map(([label,count,target])=><button type="button" key={String(label)} onClick={()=>selectTab(String(target))}><span>{label}</span><strong>{count===undefined?(propertiesError||overview.error?'Unavailable':'Loading'):count}</strong></button>)}
+        ].map(([label,count,target])=><button type="button" key={String(label)} onClick={()=>selectTab(String(target))}><span>{label}</span>{count==='Open directory'?<strong className={styles.summaryAction}>Open directory &rarr;</strong>:<strong>{count===undefined?(propertiesError||overview.error?'Unavailable':'Loading'):count}</strong>}</button>)}
         </div>{moreProperties&&<p role="status">Property counts cover loaded pages, not the full directory. <button type="button" disabled={loadingPropertyPage} onClick={()=>void loadProperties()}>Load more property records</button></p>}<p className="text-sm text-muted-foreground">Available counts include only properties with confirmed availability. Pending connections reflect loaded property records; open a property to verify its relationship details.</p><AdminPropertiesTab overview loading={loadingProperties} properties={allProperties} handleViewPropertyDetails={handleViewPropertyDetails} loadingProperty={loadingProperty} selectedProperty={selectedProperty}/>
         <div className={styles.dashboardColumns}><section className={styles.attention}><h2>Needs attention</h2><button onClick={()=>selectTab('approvals')}>Property approvals <span>Review loaded submissions</span></button><button onClick={()=>selectTab('notifications')}>Relationship confirmations <span>Open notification feed</span></button><button onClick={()=>selectTab('service-requests')}>Service requests <span>{overview.data?.openRequests===undefined?'Open directory':`${overview.data.openRequests} open`}</span></button><button onClick={()=>selectTab('notifications')}>Notifications <span>{unreadCount===undefined?'Open feed':`${unreadCount} unread`}</span></button></section><section className={styles.attention}><h2>Coming up</h2><p>Open Visit Planner or Agreements &amp; rent to view scheduled visits and upcoming renewals.</p><button onClick={()=>selectTab('visits')}>Visit Planner <span>View scheduled visits</span></button><button onClick={()=>selectTab('rented')}>Agreements & rent <span>Open tenancy directory</span></button></section></div>
         </section></TabsContent>

@@ -45,11 +45,13 @@ export const AdminPropertiesTab = ({section='all',overview=false,loading,propert
       const unitMeta=[property.unitNumber,property.propertyType].filter(Boolean).join(' / ');
       const priceText=propertyPriceText(property);
       const displayPrice=priceText==='Price not recorded'?'':priceText;
+      const [pricePrimary,...priceRest]=displayPrice?displayPrice.split(' · '):[''];
+      const priceNote=priceRest.join(' · ');
       const propertyStatus=adminPropertyStatus(property);
       return <tr key={property.id}><td><strong>{property.buildingName||property.title||'Unnamed property'}</strong>{unitMeta&&<small>{unitMeta}</small>}</td>
       <td>{ownerName}{reported&&<small>Reported owner / Verification pending</small>}</td>
       <td>{property.propertyType||''}<small>{purposeLabel(property.listingType)}</small></td><td><span className={styles.status} data-status={status(property)}>{label(status(property))}</span></td>
-      <td>{propertyStatus}</td><td>{displayPrice}</td><td>{property.agreementEndDate?<><small>Until {formatDisplayDate(property.agreementEndDate)}</small>{property.agreementStatus?.replaceAll('_',' ')||''}</>:''}</td>
+      <td>{propertyStatus}</td><td>{pricePrimary}{priceNote&&<small>{priceNote}</small>}</td><td>{property.agreementEndDate?<><small>Until {formatDisplayDate(property.agreementEndDate)}</small>{property.agreementStatus?.replaceAll('_',' ')||''}</>:''}</td>
       <td><Button className={styles.action} variant="ghost" size="sm" onClick={()=>handleViewPropertyDetails(property.id)} disabled={loadingProperty} aria-label={`View details for ${property.title||property.id}`}>{loadingProperty&&selectedProperty?.id===property.id?<Loader2 className="h-4 w-4 animate-spin"/>:<ArrowUpRight size={16}/>}<span>Details</span></Button></td></tr>;
     })}</tbody></table></div>}
 

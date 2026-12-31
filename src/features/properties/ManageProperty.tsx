@@ -674,8 +674,8 @@ const ManageProperty = () => {
                                     <div className="flex items-start justify-between">
                                       <div className="flex items-start gap-2 sm:gap-3 flex-1 min-w-0">
                                         <div className="flex-1 min-w-0">
-                                          <div className="flex items-center gap-2 flex-wrap">
-                                            <h3 className="font-semibold text-sm sm:text-lg leading-tight text-gray-900 break-words">
+                                          <div className="flex items-start justify-between gap-2">
+                                            <h3 className="font-semibold text-sm sm:text-lg leading-tight text-gray-900 break-words min-w-0 flex-1">
                                               {property.title}
                                               {property.unitNumber ? ` (${property.unitNumber})` : ""}
                                               {property.buildingName && property.buildingName.trim()!==property.title?.trim() && <span className="block text-sm font-normal">{property.buildingName}</span>}
@@ -684,7 +684,7 @@ const ManageProperty = () => {
                                             </h3>
                                             <Badge
                                               variant="outline"
-                                              className="text-xs"
+                                              className="text-xs shrink-0 mt-0.5"
                                             >
                                               {property.ownerConnectionStatus==='connected'?'Owner Connected':'Owner'}
                                             </Badge>
@@ -961,17 +961,17 @@ const ManageProperty = () => {
                                     <div className="flex items-start justify-between">
                                       <div className="flex items-start gap-2 sm:gap-3 flex-1 min-w-0">
                                         <div className="flex-1 min-w-0">
-                                          <div className="flex items-center gap-2 flex-wrap">
-                                            <h3 className="font-semibold text-sm sm:text-lg leading-tight text-gray-900 break-words">
+                                          <div className="flex items-start justify-between gap-2">
+                                            <h3 className="font-semibold text-sm sm:text-lg leading-tight text-gray-900 break-words min-w-0 flex-1">
                                               {property.title}
                                               {property.unitNumber ? ` (${property.unitNumber})` : ""}
                                               {property.buildingName && property.buildingName.trim()!==property.title?.trim() && <span className="block text-sm font-normal">{property.buildingName}</span>}
-                                              <span className="block text-xs font-normal">Property ID: {property.id}{property.agreementStatus ? ` ? ${property.agreementStatus.replaceAll("_"," ")}` : ""}{property.agreementRequest?.status==="pending" ? ` ? Pending ${property.agreementRequest.kind}` : ""}</span>
+                                              <span className="block text-xs font-normal">Property ID: {property.id}{property.agreementStatus ? ` · ${property.agreementStatus.replaceAll("_"," ")}` : ""}{property.agreementRequest?.status==="pending" ? ` · Pending ${property.agreementRequest.kind}` : ""}</span>
                                               <span className={workspaceStyles.address}>{formatPropertyAddress(property)}</span><span className={workspaceStyles.stateLabel}>{property.status==='inactive'||property.isActive===false?'Inactive':property.status==='active'||property.isActive===true?'Active':'Status not recorded'}</span>
                                             </h3>
                                             <Badge
                                               variant="outline"
-                                              className="text-xs"
+                                              className="text-xs shrink-0 mt-0.5"
                                             >
                                               Tenant
                                             </Badge>

@@ -80,10 +80,10 @@
 @media(max-width:767px) {
  .wrap { padding-inline:18px; }
  .backdrop { height:400px; } .photo { object-position:78% 30%; width:100% !important; }
- .backdrop::after { background:linear-gradient(180deg,transparent 58%,#faf7f1 100%),linear-gradient(90deg,#0b1d39f2 0%,#0b1d39b3 37%,#0b1d3933 78%); }
+ .backdrop::after { background:linear-gradient(180deg,#0b1d3940 0%,#0b1d3973 50%,#faf7f1 100%),linear-gradient(90deg,#0b1d39f2 0%,#0b1d39cc 48%,#0b1d3980 100%); }
  .intro { padding:22px 0 22px; } .eyebrow { font-size:11px; gap:10px; margin-bottom:7px; } .eyebrow span { width:20px; height:1px; }
  .intro h1 { font-size:40px; margin-bottom:7px; } .description { max-width:270px; font-size:12px; line-height:1.5; }
- .highlights { gap:0; flex-wrap:nowrap; justify-content:space-between; max-width:370px; margin-top:20px; }
+ .highlights { gap:0; flex-wrap:nowrap; align-items:flex-start; justify-content:space-between; max-width:370px; margin-top:20px; }
  .highlights li { flex:1; flex-direction:column; gap:7px; font-size:11px; text-align:center; line-height:1.25; padding:0 10px; }
  .highlights li + li { padding-left:10px; border-left:0; } .highlights svg { width:25px; height:25px; } .highlights span { max-width:90px; }
  .content { padding-bottom:18px; } .layout { grid-template-columns:minmax(0,1fr); gap:16px; }

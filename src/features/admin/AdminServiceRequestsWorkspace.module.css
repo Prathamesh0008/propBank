@@ -177,14 +177,43 @@
 .status {
   display: inline-flex;
   align-items: center;
-  background: #ebf7f2;
-  border: 1px solid #c7e7d9;
-  color: #0c5a40;
+  background: #f3f5f8;
+  border: 1px solid #e2e6ed;
+  color: #475467;
   padding: 3px 10px;
   font-size: 11.5px;
   font-weight: 600;
   border-radius: 999px;
   white-space: nowrap;
+}
+
+.status[data-status="completed"],
+.status[data-status="resolved"] {
+  background: #ebf7f2;
+  border-color: #c7e7d9;
+  color: #0c5a40;
+}
+
+.status[data-status="pending"],
+.status[data-status="new"],
+.status[data-status="awaiting_info"] {
+  background: #fef6e8;
+  border-color: #f3dfb6;
+  color: #8a510c;
+}
+
+.status[data-status="in_progress"],
+.status[data-status="assigned"] {
+  background: #eef4ff;
+  border-color: #c7d7fe;
+  color: #1d4ed8;
+}
+
+.status[data-status="cancelled"],
+.status[data-status="rejected"] {
+  background: #fef1f0;
+  border-color: #f4ccc7;
+  color: #9a2520;
 }
 
 .modal {

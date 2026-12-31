@@ -87,6 +87,7 @@
 .galleryStage{position:relative;border-radius:13px;overflow:hidden;background:#f1eee7}
 .galleryPhoto{height:430px;background:linear-gradient(130deg,#f3f0e9,#eae6de)}
 .galleryPhoto>img{object-fit:contain}
+.galleryPhoto[data-orientation=landscape]>img,.galleryPhoto[data-orientation=balanced]>img{object-fit:cover}
 .showcase[data-orientation=portrait] .galleryPhoto{height:490px}
 .galleryShowcase[data-empty=true] .galleryPhoto{height:280px}
 .galleryPhoto .imagePlaceholder{min-height:280px}

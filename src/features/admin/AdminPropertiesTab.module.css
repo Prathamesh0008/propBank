@@ -88,10 +88,12 @@
 
 .table {
   width: 100%;
-  min-width: 960px;
+  min-width: 1040px;
   border-collapse: collapse;
   text-align: left;
   font-size: 13.5px;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .directory .table th {
@@ -106,31 +108,53 @@
 
 .directory .table th,
 .directory .table td {
-  padding: 12px 14px;
+  padding: 12px 12px;
   border-bottom: 1px solid #e5e8ee;
   vertical-align: middle;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .table td:first-child {
-  min-width: 190px;
+  min-width: 175px;
 }
 
-.table strong {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: #0f172a;
+.table td:nth-child(2) {
+  min-width: 145px;
+  overflow-wrap: break-word;
 }
 
 .table td:nth-child(3) {
+  min-width: 120px;
   text-transform: capitalize;
+  white-space: nowrap;
 }
 
-.table td:nth-child(6),
-.table td:last-child {
+.table td:nth-child(4) {
+  min-width: 135px;
   white-space: nowrap;
-  overflow-wrap: normal;
+}
+
+.table td:nth-child(5) {
+  min-width: 120px;
+  white-space: nowrap;
+}
+
+.table td:nth-child(6) {
+  min-width: 135px;
+  max-width: 195px;
   font-variant-numeric: tabular-nums;
+}
+
+.table td:nth-child(7) {
+  min-width: 105px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.table td:last-child {
+  min-width: 92px;
+  white-space: nowrap;
 }
 
 .table small {

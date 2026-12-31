@@ -67,12 +67,15 @@
 .filters button,
 .refresh,
 .visit button {
-  align-self: end;
   border-radius: 6px;
 }
 
-.refresh {
-  align-self: start;
+.filterActions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .dateRange {
@@ -164,6 +167,9 @@
   }
   .dateRange {
     grid-column: span 1;
+  }
+  .filterActions > button {
+    flex: 1 1 140px;
   }
   .visits {
     gap: 16px;

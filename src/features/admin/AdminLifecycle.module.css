@@ -114,14 +114,38 @@
 .status {
   display: inline-flex;
   align-items: center;
-  background: #f2f4f7;
+  background: #f3f5f8;
   border: 1px solid #e2e6ed;
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
-  color: #0c5a40;
+  color: #475467;
   text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.status[data-status="paid"],
+.status[data-status="active"] {
+  background: #ebf7f2;
+  border-color: #c7e7d9;
+  color: #0c5a40;
+}
+
+.status[data-status="pending"],
+.status[data-status="due"],
+.status[data-status="awaiting_confirmation"],
+.status[data-status="notice_served"] {
+  background: #fef6e8;
+  border-color: #f3dfb6;
+  color: #8a510c;
+}
+
+.status[data-status="overdue"],
+.status[data-status="unpaid"] {
+  background: #fef1f0;
+  border-color: #f4ccc7;
+  color: #9a2520;
 }
 
 .notices {

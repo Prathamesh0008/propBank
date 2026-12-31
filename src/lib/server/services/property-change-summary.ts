@@ -21,6 +21,9 @@ const display=(value:unknown,format:'money'|'date'|'text'='text')=>{
  return String(value).trim();
 };
 export function propertyChangeSummary(before:RecordData,after:RecordData){
- return fields.flatMap(([path,label,format])=>{const previous=display(get(before,path),format),updated=display(get(after,path),format);return previous===updated?[]:[{label,previous,updated}];});
+ const rows=fields.flatMap(([path,label,format])=>{const previous=display(get(before,path),format),updated=display(get(after,path),format);return previous===updated?[]:[{label,previous,updated}];});
+ if(JSON.stringify(before.images||[])!==JSON.stringify(after.images||[])||JSON.stringify(before.internalImages||[])!==JSON.stringify(after.internalImages||[]))rows.push({label:'Property images',previous:'Previous',updated:'Updated'});
+ if(String(before.specificComments||'').trim()!==String(after.specificComments||'').trim())rows.push({label:'Additional comments',previous:'Previous',updated:'Updated'});
+ return rows;
 }
 export function propertyChangesText(changes:ReturnType<typeof propertyChangeSummary>){return changes.length?changes.map(change=>`${change.label}: ${change.previous} → ${change.updated}`).join('\n'):'No reportable editable fields changed.';}
